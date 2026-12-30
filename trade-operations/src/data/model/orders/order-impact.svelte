@@ -6,7 +6,7 @@
 	//    - Regular users: informative counts & anonymized rows only (never leaking colleagues' orders or owners)
 	//    - Approving managers/admins: full detail including clickable order numbers, warehouses, owners, and reduced-cushion rows
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Badge, Table, format, open_record, type Col } from '@norbital-ai/ui';
+	import { Badge, EmptyState, Table, format, open_record, type Col } from '@norbital-ai/ui';
 	import { Bound, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import type { OrderCreditWarning } from '../../../service/credit_release/+service.js';
 	import type { ImpactRow, OrderImpact } from '../../../lib/order-impact.svelte.js';
@@ -28,8 +28,9 @@
 	} = $props();
 
 	const limit = sellingLimit(ctx, () => selling);
-	const rows = $derived(impact.rows);
-	const summary = $derived(impact.summary);
+	const state = $derived(impact.state);
+	const rows = $derived(state.kind === 'ready' ? state.rows : null);
+	const summary = $derived(state.kind === 'ready' ? state.summary : null);
 	const text = { kind: 'text', optional: true } as const;
 
 	const eligibility = $derived.by(
@@ -37,7 +38,7 @@
 			readonly tone: 'success' | 'warning' | 'destructive';
 			readonly text: string;
 		} | null => {
-			if (impact.buys) return null;
+			if (state.kind !== 'ready' || impact.buys) return null;
 			if (limit.over) {
 				return {
 					tone: 'destructive',
@@ -198,58 +199,72 @@
 	<Badge inline variant={row.tone}>{row.answer}</Badge>
 {/snippet}
 
-<Stack size="fill" gap="sm">
-	{#if eligibility || projectionVerdict || downstreamVerdict || cushionVerdict}
-		<Surface tone="subtle" padding="sm" radius="control">
-			<Inline align="center" gap="sm" class="flex-wrap">
-				{#if eligibility}
-					<Badge variant={eligibility.tone}>{eligibility.text}</Badge>
-				{/if}
-				{#if projectionVerdict}
-					<Badge variant={projectionVerdict.tone}>{projectionVerdict.text}</Badge>
-				{/if}
-				{#if downstreamVerdict}
-					<Badge variant={downstreamVerdict.tone}>{downstreamVerdict.text}</Badge>
-				{/if}
-				{#if cushionVerdict}
-					<Badge variant="warning">{cushionVerdict}</Badge>
-				{/if}
-			</Inline>
-		</Surface>
-	{/if}
+{#if state.kind === 'incomplete' || state.kind === 'idle'}
 	<Bound size="fill" min_height="14rem">
-		<Table
-			{ctx}
-			of={rows ?? []}
-			key="order_impact"
-			{columns}
-			{...impact.fullDetail
-				? {
-						on_open: (row: ImpactRow) => {
-							if (row.orderId) open_record('orders', row.orderId);
-						}
-					}
-				: {}}
-			toolbar={{ title: impact.outcome, description: impact.basis, new: false }}
-		>
-			{#snippet empty()}
-				<ListState
-					{ctx}
-					failure={impact.failure}
-					loading={!rows}
-					title={ctx.t(
-						impact.uncounted.has('no_date')
-							? 'cover.impact.undated'
-							: impact.uncounted.has('passed')
-								? 'cover.impact.passed'
-								: impact.saved
-									? 'cover.empty'
-									: impact.buys
-										? 'cover.impact.covers_none'
-										: 'cover.impact.empty'
-					)}
-				/>
-			{/snippet}
-		</Table>
+		<EmptyState
+			size="fill"
+			title={ctx.t('cover.impact.incomplete_title')}
+			hint={ctx.t('cover.impact.empty')}
+		/>
 	</Bound>
-</Stack>
+{:else}
+	<Stack size="fill" gap="sm">
+		{#if eligibility || projectionVerdict || downstreamVerdict || cushionVerdict}
+			<Surface tone="subtle" padding="sm" radius="control">
+				<Inline align="center" gap="sm" class="flex-wrap">
+					{#if eligibility}
+						<Badge variant={eligibility.tone}>{eligibility.text}</Badge>
+					{/if}
+					{#if projectionVerdict}
+						<Badge variant={projectionVerdict.tone}>{projectionVerdict.text}</Badge>
+					{/if}
+					{#if downstreamVerdict}
+						<Badge variant={downstreamVerdict.tone}>{downstreamVerdict.text}</Badge>
+					{/if}
+					{#if cushionVerdict}
+						<Badge variant="warning">{cushionVerdict}</Badge>
+					{/if}
+				</Inline>
+			</Surface>
+		{/if}
+		<Bound size="fill" min_height="14rem">
+			<Table
+				{ctx}
+				of={rows ?? []}
+				key="order_impact"
+				{columns}
+				{...impact.fullDetail
+					? {
+							on_open: (row: ImpactRow) => {
+								if (row.orderId) open_record('orders', row.orderId);
+							}
+						}
+					: {}}
+				toolbar={{
+					title: state.kind === 'ready' ? impact.outcome : ctx.t('cover.impact.tab'),
+					description: impact.basis,
+					new: false
+				}}
+			>
+				{#snippet empty()}
+					<ListState
+						{ctx}
+						failure={state.kind === 'error' ? state.message : null}
+						loading={state.kind === 'loading'}
+						title={ctx.t(
+							impact.uncounted.has('no_date')
+								? 'cover.impact.undated'
+								: impact.uncounted.has('passed')
+									? 'cover.impact.passed'
+									: impact.saved
+										? 'cover.empty'
+										: impact.buys
+											? 'cover.impact.covers_none'
+											: 'cover.impact.empty'
+						)}
+					/>
+				{/snippet}
+			</Table>
+		</Bound>
+	</Stack>
+{/if}

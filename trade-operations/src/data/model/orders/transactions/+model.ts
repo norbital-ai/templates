@@ -48,6 +48,13 @@ export default model('transactions', {
 			}
 		},
 		row: { fields: 'all' },
+		// lean list query for Finance Invoices table (avoids full order + groups join on 500 rows)
+		invoice_list: {
+			fields: ['kind', 'reference', 'status', 'issued_on', 'due_on', 'currency', 'total', 'items'],
+			order: {
+				fields: ['number', 'direction', 'party_name', 'owner_name', 'currency']
+			}
+		},
 		// the invoices commission is counted on
 		commission: {
 			fields: ['order', 'kind', 'status', 'erp_id', 'reference', 'currency', 'employee', 'due_on']
@@ -67,6 +74,7 @@ export default model('transactions', {
 		search: { text: ['reference', 'kind'] },
 		by_order_kind_status: { on: ['order', 'kind', 'status'] },
 		by_kind_status_issued: { on: ['kind', 'status', 'issued_on'] },
+		by_kind_issued_ref: { on: ['kind', 'issued_on', 'reference'] },
 		by_source_reference: { on: ['source', 'reference'] }
 	},
 	create: { fields: 'all' },

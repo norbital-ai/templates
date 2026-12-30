@@ -70,9 +70,15 @@
 		type OrderShortageSummary
 	} from '../../service/projection/+service.js';
 	import { stockProjection } from '../../service/stock_availability/+service.js';
-	import { summarizeOrderPurchaseLinks } from '../../service/purchase_link/+service.js';
+	import { deliveredByLine } from '../../service/order_fulfillment/+service.js';
+	import {
+		resolvePurchaseLinkInfo,
+		summarizeOrderPurchaseLinks
+	} from '../../service/purchase_link/+service.js';
 	import { displayUnit, isKgUnit, priceToDisplay } from '../../service/quantities/+service.js';
 	import { shownText, shownUnit, stockReadFor } from '../cover.js';
+	import { batchOrderFloors } from '../order-floors.svelte.js';
+	import { purchaseOrderOf, purchaseOrdersNamed } from '../purchase-orders.js';
 	import PeriodPicker from './period-picker.svelte';
 	import ReportScope from './report-scope.svelte';
 	import OrderTotals from './order-totals.svelte';
@@ -80,6 +86,15 @@
 
 	const isProductId = Schema.is(id_of('products'));
 	const isOrderId = Schema.is(id_of('orders'));
+	const isWarehouseId = Schema.is(id_of('warehouses'));
+	const poSummaryCache = new WeakMap<object, ReturnType<typeof summarizeOrderPurchaseLinks>>();
+	const poSummaryOf = (row: Row) => {
+		const cached = poSummaryCache.get(row);
+		if (cached !== undefined) return cached;
+		const next = summarizeOrderPurchaseLinks(inlineLinesOf(row));
+		poSummaryCache.set(row, next);
+		return next;
+	};
 	const actor = $derived(ctx.actor?.kind === 'member' ? ctx.actor : null);
 	const canCreate = (dir: 'sales' | 'purchasing') =>
 		ctx.catalog?.orders?.create &&
@@ -153,15 +168,6 @@
 						fields: ['product', 'unit_price', 'currency', 'unit']
 					}
 				}
-			: {}),
-		...(commercial
-			? {
-					transactions: {
-						where: { kind: { eq: 'delivery' }, status: { eq: 'issued' } },
-						fields: ['items'],
-						limit: 50
-					}
-				}
 			: {})
 	});
 	// one period for both sides, by the date each order was signed, kept with the viewer: every order until one is picked
@@ -195,6 +201,80 @@
 					: null
 			: null
 	);
+	// Hoisted single-batch pricing floor, warehouse group, unlinked PO, and missing-shipped delivery reads
+	// (eliminates 50-75 N+1 per-row queries inside OrderLinesSubtable).
+	const visibleWarehouseIds = $derived.by((): readonly Id<'warehouses'>[] => {
+		const ids = new Set<Id<'warehouses'>>();
+		for (const row of visibleOrderRows) {
+			if (isWarehouseId(row['warehouse'])) ids.add(row['warehouse']);
+		}
+		return [...ids].toSorted();
+	});
+	const showFloors = $derived(
+		direction === 'sales' && commercial && Boolean(ctx.catalog?.pricing_floors)
+	);
+	const pageFloors = batchOrderFloors(ctx, () => ({
+		enabled: showFloors,
+		products: visibleProductIds,
+		warehouses: visibleWarehouseIds,
+		knownWarehouses: salesStockRead?.current?.answer.warehouses.rows,
+		readWarehouses: !ctx.catalog?.stock_snapshots && Boolean(ctx.catalog?.warehouses)
+	}));
+	const warehouseGroupById = $derived(pageFloors.warehouseGroupById);
+	const floorBook = $derived(pageFloors.book);
+	const unlinkedPoNumbers = $derived.by((): readonly string[] => {
+		if (direction !== 'sales') return [];
+		const missing = new Set<string>();
+		for (const row of visibleOrderRows) {
+			for (const line of inlineLinesOf(row)) {
+				const info = resolvePurchaseLinkInfo(line);
+				if (info.links.length > 1) {
+					for (const link of info.links) {
+						if (!link.poId && link.poNumber) missing.add(link.poNumber);
+					}
+				} else if (!info.poId && info.poNumber) {
+					missing.add(info.poNumber);
+				}
+			}
+		}
+		return [...missing].toSorted();
+	});
+	const unlinkedPurchasesRead = $derived(
+		direction === 'sales' ? purchaseOrdersNamed(ctx, unlinkedPoNumbers) : null
+	);
+	const missingShippedOrderIds = $derived.by((): readonly Id<'orders'>[] => {
+		if (!commercial || !ctx.catalog?.transactions) return [];
+		const ids: Id<'orders'>[] = [];
+		for (const row of visibleOrderRows) {
+			if (!row['linked'] || !isOrderId(row['id'])) continue;
+			if (inlineLinesOf(row).some((line) => line.shipped_quantity == null)) ids.push(row['id']);
+		}
+		return ids;
+	});
+	const fallbackDeliveriesRead = $derived(
+		missingShippedOrderIds.length > 0
+			? ctx.query.transactions({
+					name: 'row',
+					omit: ['source', 'erp_id', 'employee', 'due_on', 'total'],
+					where: {
+						order: { in: missingShippedOrderIds },
+						kind: { eq: 'delivery' },
+						status: { eq: 'issued' }
+					},
+					limit: 500
+				})
+			: null
+	);
+	const deliveredByOrder = $derived.by(() => {
+		const rows = fallbackDeliveriesRead?.current?.rows;
+		if (!rows || rows.length === 0) return null;
+		const grouped = Map.groupBy(rows, (tx) => tx.order);
+		const map = new Map<Id<'orders'>, ReturnType<typeof deliveredByLine>>();
+		for (const [oid, txs] of grouped) {
+			if (oid) map.set(oid, deliveredByLine(txs));
+		}
+		return map;
+	});
 	const salesProjected = $derived(
 		salesStockRead?.current
 			? stockProjection(salesStockRead.current.answer, {
@@ -393,7 +473,7 @@
 	</Inline>
 {/snippet}
 {#snippet poNumberCell({ row }: { row: Row })}
-	{@const summary = summarizeOrderPurchaseLinks(inlineLinesOf(row))}
+	{@const summary = poSummaryOf(row)}
 	{#if summary.poNumbers.length === 0}
 		<span class="text-muted-foreground">—</span>
 	{:else}
@@ -421,7 +501,7 @@
 	{/if}
 {/snippet}
 {#snippet poUnitPriceCell({ row }: { row: Row })}
-	{@const summary = summarizeOrderPurchaseLinks(inlineLinesOf(row))}
+	{@const summary = poSummaryOf(row)}
 	{#if summary.prices.length === 0}
 		<span class="text-muted-foreground">—</span>
 	{:else}
@@ -439,7 +519,7 @@
 	{/if}
 {/snippet}
 {#snippet poDateCell({ row }: { row: Row })}
-	{@const summary = summarizeOrderPurchaseLinks(inlineLinesOf(row))}
+	{@const summary = poSummaryOf(row)}
 	{#if summary.poDates.length === 0}
 		<span class="text-muted-foreground">—</span>
 	{:else}
@@ -530,11 +610,20 @@
 	/>
 {/snippet}
 {#snippet orderLinesDetail(row: Row)}
+	{@const orderId = isOrderId(row['id']) ? row['id'] : null}
+	{@const whId = isWarehouseId(row['warehouse']) ? row['warehouse'] : null}
 	<OrderLinesSubtable
 		{ctx}
 		order={row}
 		{direction}
 		{commercial}
+		today={day.today}
+		floor_book={floorBook}
+		warehouse_group_code={whId ? (warehouseGroupById?.get(whId) ?? null) : null}
+		purchase_order_of={direction === 'sales'
+			? (num) => purchaseOrderOf(unlinkedPurchasesRead, num)
+			: undefined}
+		delivered={orderId ? deliveredByOrder?.get(orderId) : undefined}
 		delivery_of={direction === 'sales' && salesProjected
 			? (lineId) => deliveryByLine.get(lineId) ?? null
 			: undefined}

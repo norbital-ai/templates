@@ -761,6 +761,7 @@ export default model('orders', {
 	indexes: {
 		search: { text: ['number', 'party_name'] },
 		by_direction_linked_date: { on: ['direction', 'linked', 'ordered_on'] },
+		by_direction_active_date: { on: ['direction', 'active', 'ordered_on', 'number'] },
 		by_party: { on: ['party'] },
 		by_owner: { on: ['owner'] },
 		by_active_direction: { on: ['direction', 'active', 'linked'] },

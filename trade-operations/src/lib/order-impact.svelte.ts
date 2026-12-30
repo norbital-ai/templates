@@ -45,6 +45,17 @@ export type ImpactRow = {
 	readonly tone: ReturnType<typeof answerTone>;
 };
 
+export type OrderImpactState =
+	| { readonly kind: 'idle' }
+	| { readonly kind: 'incomplete' }
+	| { readonly kind: 'loading' }
+	| { readonly kind: 'error'; readonly message: string }
+	| {
+			readonly kind: 'ready';
+			readonly rows: readonly ImpactRow[];
+			readonly summary: OrderImpactSummary;
+	  };
+
 /** `now` is `null` where there is nothing to work out (a reader of no stock, an order nobody is changing): then nothing is read. */
 export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 	const clock = ctx.clock('minute');
@@ -154,12 +165,24 @@ export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 			...(less > 0 ? [ctx.t('cover.impact.less_cushion', { count: less })] : [])
 		].join(' · ');
 	});
+	const failure = $derived((read?.error ?? own?.error)?.message ?? null);
+	const state = $derived.by((): OrderImpactState => {
+		if (order === null) return { kind: 'idle' };
+		if (failure !== null) return { kind: 'error', message: failure };
+		if (impactProducts === null) return { kind: 'loading' };
+		if (impactProducts.length === 0) return { kind: 'incomplete' };
+		if (rows === null || summary === null) return { kind: 'loading' };
+		return { kind: 'ready', rows, summary };
+	});
 	return {
+		get state() {
+			return state;
+		},
 		get rows() {
-			return rows;
+			return state.kind === 'ready' ? state.rows : null;
 		},
 		get summary() {
-			return summary;
+			return state.kind === 'ready' ? state.summary : null;
 		},
 		/** True for managers and admins who see full downstream order detail, owners, and reduced-cushion rows. */
 		get fullDetail() {
@@ -188,10 +211,12 @@ export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 		},
 		/** How many deliveries are short, this order's own and those it makes so: the tab's counter. */
 		get short() {
-			return rows?.filter((row) => row.short && row.part !== 'covered').length ?? 0;
+			return state.kind === 'ready'
+				? state.rows.filter((row) => row.short && row.part !== 'covered').length
+				: 0;
 		},
 		get failure() {
-			return (read?.error ?? own?.error)?.message ?? null;
+			return failure;
 		}
 	};
 }

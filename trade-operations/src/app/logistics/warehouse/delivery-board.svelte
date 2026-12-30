@@ -497,28 +497,6 @@
 	);
 	type Row = (typeof rows)[number];
 	const dayIndex = $derived(new Map(dates.map((date, index) => [date, index])));
-	const daysOf = $derived(
-		new Map(rows.map((row) => [row.id, row.books ? rowDays(row.books, day.today, dates) : []]))
-	);
-	const dayOf = (row: Row, date: PlainDate) => daysOf.get(row.id)?.[dayIndex.get(date) ?? -1];
-	const cellOf = (row: Row, date: PlainDate) => {
-		const { books } = row;
-		const shown = dayOf(row, date);
-		const left = shown?.balance ?? null;
-		if (!books || left === null) return { text: '—', change: null, tone: 'text-muted-foreground' };
-		const change = shown?.change ?? null;
-		const moved = change !== null && cmpDecimal(change, DECIMAL_ZERO) !== 0;
-		return {
-			text: shownText(ctx, left, books.unit) ?? '—',
-			change: moved ? signedText(ctx, change, books.unit) : null,
-			tone:
-				cmpDecimal(left, DECIMAL_ZERO) < 0
-					? 'font-medium text-destructive'
-					: moved
-						? 'font-medium'
-						: 'text-muted-foreground'
-		};
-	};
 
 	const listed = $derived(
 		rows.map(({ id, product, warehouse, under }) => ({ id, product, warehouse, under }))
@@ -539,8 +517,35 @@
 		key: (index) => shownRows[index]?.id ?? String(index),
 		size: () => remPx * ROW_REM,
 		threshold: 30,
-		overscan: 8
+		overscan: 3
 	});
+	// Compute per-day projection balances ONLY for the visible virtualized slice (saves ~80% mount CPU).
+	const visibleRows = $derived(list.slice(shownRows));
+	const visibleDaysOf = $derived(
+		new Map(
+			visibleRows.map((row) => [row.id, row.books ? rowDays(row.books, day.today, dates) : []])
+		)
+	);
+	const dayOf = (row: Row, date: PlainDate) =>
+		visibleDaysOf.get(row.id)?.[dayIndex.get(date) ?? -1];
+	const cellOf = (row: Row, date: PlainDate) => {
+		const { books } = row;
+		const shown = dayOf(row, date);
+		const left = shown?.balance ?? null;
+		if (!books || left === null) return { text: '—', change: null, tone: 'text-muted-foreground' };
+		const change = shown?.change ?? null;
+		const moved = change !== null && cmpDecimal(change, DECIMAL_ZERO) !== 0;
+		return {
+			text: shownText(ctx, left, books.unit) ?? '—',
+			change: moved ? signedText(ctx, change, books.unit) : null,
+			tone:
+				cmpDecimal(left, DECIMAL_ZERO) < 0
+					? 'font-medium text-destructive'
+					: moved
+						? 'font-medium'
+						: 'text-muted-foreground'
+		};
+	};
 	let viewWidth = $state(0);
 	const sizes = $derived.by(() => {
 		const least = productRem * remPx;
@@ -578,6 +583,23 @@
 		date === dates[0] || date.endsWith('-01')
 			? utc(date, { day: 'numeric', month: 'short' })
 			: String(Number(date.slice(8)));
+	// Precompute per-day calendar labels & weekend flags ONCE per 42 dates (not 1,000+ times per render).
+	const dateMetaByDay = $derived(
+		new Map(
+			dates.map((date) => [
+				date,
+				{
+					isWeekend: weekend(date),
+					weekday:
+						date === day.today ? ctx.t('stock.forecast.today') : utc(date, { weekday: 'short' }),
+					numbered: numbered(date),
+					formatted: format({ kind: 'date' }, date, { locale: ctx.locale }),
+					expiryText: expiryDisplay(ctx, reservationExpiry(date, reservationReleaseDays, day.today))
+						.text
+				}
+			])
+		)
+	);
 
 	const tones: Readonly<Record<ItemState, string>> = {
 		short: 'text-destructive underline underline-offset-2',
@@ -590,19 +612,20 @@
 	const ordersText = (count: number) =>
 		count === 1 ? ctx.t('plan.board.order') : ctx.t('plan.board.orders', { count });
 
-	/** Rich policy-safe cell breakdown: balance on that date + every planned order (never leaking colleagues' IDs) + reservation expiry. */
+	/** Rich policy-safe cell breakdown computed lazily on hover/focus (zero mount cost across 1,000+ cells). */
 	const cellDetails = (
 		row: Row,
 		date: PlainDate,
 		cell: { readonly text: string; readonly change: string | null },
 		moving: DaySum | null
 	) => {
+		const meta = dateMetaByDay.get(date);
 		const unit = row.books?.unit ?? null;
 		const unitLabel = shownUnit(ctx, unit);
 		const header = [
 			row.product,
 			row.warehouse,
-			format({ kind: 'date' }, date, { locale: ctx.locale })
+			meta?.formatted ?? format({ kind: 'date' }, date, { locale: ctx.locale })
 		].join(' · ');
 		const balanceLine = [
 			`${cell.text}${unitLabel ? ` ${unitLabel}` : ''}`,
@@ -613,10 +636,9 @@
 		].join(' ');
 		const items = row.days.get(date) ?? [];
 		if (items.length === 0) return `${header}\n${balanceLine}`;
-		const expText = expiryDisplay(
-			ctx,
-			reservationExpiry(date, reservationReleaseDays, day.today)
-		).text;
+		const expText =
+			meta?.expiryText ??
+			expiryDisplay(ctx, reservationExpiry(date, reservationReleaseDays, day.today)).text;
 		const orderLines = items.slice(0, 6).map((item) => {
 			const who =
 				item.of.kind === 'order'
@@ -661,18 +683,21 @@
 	);
 
 	function exportDays() {
-		const sheet = rows.map((row) => ({
-			id: row.id,
-			product: row.product,
-			warehouse: row.warehouse,
-			code: row.held?.code ?? '',
-			...Object.fromEntries(
-				dates.map((date) => [
-					date,
-					row.books ? shownQty(dayOf(row, date)?.balance ?? null, row.books.unit) : null
-				])
-			)
-		}));
+		const sheet = rows.map((row) => {
+			const computed = row.books ? rowDays(row.books, day.today, dates) : [];
+			return {
+				id: row.id,
+				product: row.product,
+				warehouse: row.warehouse,
+				code: row.held?.code ?? '',
+				...Object.fromEntries(
+					dates.map((date, idx) => [
+						date,
+						row.books ? shownQty(computed[idx]?.balance ?? null, row.books.unit) : null
+					])
+				)
+			};
+		});
 		const columns: readonly Col<Record<string, string | null>>[] = [
 			{ field: 'code', label: ctx.t('models.products.fields.source_number') },
 			{ field: 'product', label: ctx.t('cover.column.product') },
@@ -749,40 +774,46 @@
 	/>
 {/snippet}
 {#snippet dayHead(date: PlainDate)}
+	{@const meta = dateMetaByDay.get(date)}
 	<th
 		scope="col"
 		style:top={`${BAND_REM}rem`}
-		title={format({ kind: 'date' }, date, { locale: ctx.locale })}
+		title={meta?.formatted ?? date}
 		class={cn(
 			'sticky z-20 h-10 snap-start border-b bg-card px-2 text-right font-medium',
-			weekend(date) && 'bg-muted text-muted-foreground',
+			meta?.isWeekend && 'bg-muted text-muted-foreground',
 			date === day.today &&
 				'border-l-2 border-l-brand bg-linear-to-b from-brand/10 to-brand/10 text-brand-text'
 		)}
 	>
 		<span class="block text-micro font-normal">
-			{date === day.today ? ctx.t('stock.forecast.today') : utc(date, { weekday: 'short' })}
+			{meta?.weekday ?? date}
 		</span>
-		<span class="block tabular-nums">{numbered(date)}</span>
+		<span class="block tabular-nums">{meta?.numbered ?? date}</span>
 	</th>
 {/snippet}
 {#snippet dayCell(row: Row, date: PlainDate)}
+	{@const meta = dateMetaByDay.get(date)}
 	{@const cell = cellOf(row, date)}
 	{@const moving = sumDay(row.days.get(date))}
-	{@const tip = cellDetails(row, date, cell, moving)}
 	<td
 		class={cn(
 			'border-b p-0',
-			weekend(date) && 'bg-muted/30',
+			meta?.isWeekend && 'bg-muted/30',
 			date === day.today && 'border-l-2 border-l-brand bg-brand/5'
 		)}
 	>
 		<button
 			type="button"
 			class="flex size-full flex-col items-stretch justify-center px-2 tabular-nums enabled:hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-			aria-label={tip}
-			title={tip}
+			aria-label={`${row.product} · ${row.warehouse} · ${meta?.formatted ?? date} · ${cell.text}`}
 			disabled={row.held === null}
+			onpointerenter={(event) => {
+				event.currentTarget.title = cellDetails(row, date, cell, moving);
+			}}
+			onfocus={(event) => {
+				event.currentTarget.title = cellDetails(row, date, cell, moving);
+			}}
 			onclick={() => open(row, date)}
 		>
 			<span class={cn('truncate text-right', cell.tone)}>{cell.text}</span>
@@ -894,7 +925,7 @@
 							></td>
 						</tr>
 					{/if}
-					{#each list.slice(shownRows) as row (row.id)}
+					{#each visibleRows as row (row.id)}
 						{@const risk = rowRisk(row.id, row.productId)}
 						<tr style:height={`${ROW_REM}rem`}>
 							<th

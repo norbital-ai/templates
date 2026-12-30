@@ -73,3 +73,67 @@ export function orderFloors(ctx: PageContext, order: () => PricedOrder | null) {
 		}
 	};
 }
+
+/**
+ * Batched pricing floor read for an entire visible page of sales orders (1 query total instead of N per-row reads).
+ */
+export function batchOrderFloors(
+	ctx: PageContext,
+	params: () => {
+		readonly enabled: boolean;
+		readonly products: readonly Id<'products'>[];
+		readonly warehouses: readonly Id<'warehouses'>[];
+		readonly knownWarehouses?:
+			readonly { readonly id: Id<'warehouses'>; readonly group_code?: string | null }[] | undefined;
+		readonly readWarehouses: boolean;
+	}
+) {
+	const current = $derived(params());
+	const warehousesRead = $derived(
+		current.enabled && current.readWarehouses && current.warehouses.length > 0
+			? ctx.query.warehouses({
+					name: 'row',
+					where: { id: { in: current.warehouses } },
+					limit: current.warehouses.length
+				})
+			: null
+	);
+	const warehouseGroupById = $derived.by(() => {
+		const rows = current.knownWarehouses ?? warehousesRead?.current?.rows;
+		if (!rows) return null;
+		const map = new Map<Id<'warehouses'>, string>();
+		for (const w of rows) {
+			if (w.group_code) map.set(w.id, w.group_code);
+		}
+		return map;
+	});
+	const floorsRead = $derived(
+		current.enabled && current.products.length > 0
+			? ctx.query.pricing_floors({
+					name: 'book',
+					where: { product: { in: current.products } },
+					order_by: { effective_on: 'desc' },
+					limit: 10_000
+				})
+			: null
+	);
+	const book = $derived.by((): FloorBook | null => {
+		if (!floorsRead?.current || !warehouseGroupById) return null;
+		return {
+			groups: [...new Set(warehouseGroupById.values())],
+			products: current.products,
+			floors: floorsRead.current.rows
+		};
+	});
+	return {
+		get warehouseGroupById() {
+			return warehouseGroupById;
+		},
+		get book() {
+			return book;
+		},
+		get error() {
+			return warehousesRead?.error ?? floorsRead?.error ?? null;
+		}
+	};
+}

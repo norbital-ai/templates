@@ -70,27 +70,18 @@
 	});
 	type InlineLine = Schema.Schema.Type<typeof InlineOrderLine>;
 	const InlineOrderLines = Schema.Array(InlineOrderLine);
-	const InlineDelivery = Schema.Struct({
-		items: Schema.optional(
-			Schema.NullOr(
-				Schema.Array(
-					Schema.Struct({
-						order_line_id: Schema.String,
-						product_name: Schema.optional(Schema.String),
-						unit: Schema.String,
-						quantity: Schema.String
-					})
-				)
-			)
-		)
-	});
-	const InlineDeliveries = Schema.Array(InlineDelivery);
-
 	const decodeLines = Schema.decodeUnknownOption(InlineOrderLines);
-	const decodeDeliveries = Schema.decodeUnknownOption(InlineDeliveries);
+	const linesCache = new WeakMap<object, readonly InlineLine[]>();
 
-	export const inlineLinesOf = (row: { readonly [key: string]: unknown }): readonly InlineLine[] =>
-		Option.getOrElse(decodeLines(row['lines']), () => []);
+	export const inlineLinesOf = (row: {
+		readonly [key: string]: unknown;
+	}): readonly InlineLine[] => {
+		const cached = linesCache.get(row);
+		if (cached !== undefined) return cached;
+		const parsed = Option.getOrElse(decodeLines(row['lines']), () => []);
+		linesCache.set(row, parsed);
+		return parsed;
+	};
 
 	/** A batch's (or ungrouped order's) date has passed with goods still to move. */
 	export const isLateOrder = (row: { readonly [key: string]: unknown }, today: string): boolean => {
@@ -128,14 +119,17 @@
 		type NestedTableColumn,
 		type Row
 	} from '@norbital-ai/ui';
-	import { evaluateSalesLineFloor, floorsFor } from '../../service/commercial/+service.js';
+	import {
+		evaluateSalesLineFloor,
+		floorsFor,
+		type FloorBook
+	} from '../../service/commercial/+service.js';
 	import type { Delivery } from '../../service/projection/+service.js';
 	import { shownText, shownUnit } from '../cover.js';
 	import CoverAnswer from './cover-answer.svelte';
-	import { orderFloors } from '../order-floors.svelte.js';
-	import { purchaseOrderOf, purchaseOrdersNamed } from '../purchase-orders.js';
 	import { resolvePurchaseLinkInfo } from '../../service/purchase_link/+service.js';
-	import { deliveredByLine, fulfillmentLine } from '../../service/order_fulfillment/+service.js';
+	import { fulfillmentLine } from '../../service/order_fulfillment/+service.js';
+	import type { ScaledDecimal } from '@norbital-ai/fuselage/pure';
 	import { isCurrency } from '../../data/model/orders/order-line-book.svelte';
 	import {
 		displayUnit,
@@ -157,12 +151,23 @@
 		order,
 		direction,
 		commercial,
+		today,
+		floor_book = null,
+		warehouse_group_code = null,
+		purchase_order_of,
+		delivered,
 		delivery_of
 	}: {
 		ctx: PageContext;
 		order: Row;
 		direction: 'sales' | 'purchasing';
 		commercial: boolean;
+		today: PlainDate;
+		floor_book?: FloorBook | null | undefined;
+		warehouse_group_code?: string | null | undefined;
+		purchase_order_of?:
+			((number: string | null | undefined) => Id<'orders'> | undefined) | undefined;
+		delivered?: ReadonlyMap<string, ScaledDecimal> | undefined;
 		delivery_of?:
 			| ((
 					lineId: Id<'order_lines'>
@@ -172,22 +177,9 @@
 
 	const orderId = $derived(isOrderId(order['id']) ? order['id'] : null);
 	const lines = $derived(inlineLinesOf(order));
-	const delivered = $derived(
-		deliveredByLine(
-			Option.getOrElse(decodeDeliveries(order['transactions']), () => []).map((tx) => ({
-				items: (tx.items ?? []).map((item) => ({
-					...item,
-					product_name: item.product_name ?? ''
-				}))
-			}))
-		)
-	);
 	const isSales = $derived(direction === 'sales');
 	const showPurchaseLinkDetails = $derived(
 		commercial && isSales && Boolean(ctx.catalog?.source_purchase_orders)
-	);
-	const purchases = $derived(
-		purchaseOrdersNamed(ctx, isSales ? lines.map((line) => line.purchase_order_no) : [])
 	);
 	const showFloors = $derived(commercial && isSales && Boolean(ctx.catalog?.pricing_floors));
 	const ended = $derived(
@@ -195,23 +187,12 @@
 			(isKingdeeEnded(order['kingdee']) &&
 				(order['kingdee'].status === 'void' || order['kingdee'].closed === true))
 	);
-	const day = ctx.clock('day');
 	const orderedOn = $derived(
 		(typeof order['ordered_on'] === 'string' ? PlainDate.parse(order['ordered_on']) : undefined) ??
-			day.today
+			today
 	);
 	const orderCurrency = $derived(isCurrency(order['currency']) ? order['currency'] : null);
 	const taxInclusive = $derived(Boolean(order['tax_inclusive']));
-	const priceBook = orderFloors(ctx, () =>
-		showFloors
-			? {
-					warehouse: isWarehouseId(order['warehouse']) ? order['warehouse'] : null,
-					currency: orderCurrency,
-					on: orderedOn,
-					products: lines.map((line) => line.product)
-				}
-			: null
-	);
 
 	const formatDisplayQty = (stored: string | null | undefined, unit: string | null): string => {
 		const shown = qtyToDisplay(stored, unit);
@@ -245,11 +226,10 @@
 	const floorCheckFor = (line: InlineLine) => {
 		if (!showFloors) return null;
 		const currency = orderCurrency ?? line.currency ?? null;
-		const { book, group_code: groupCode } = priceBook;
-		if (!book) return null;
-		if (!groupCode) return { status: 'no_warehouse' as const };
+		if (!floor_book) return null;
+		if (!warehouse_group_code) return { status: 'no_warehouse' as const };
 		if (!currency) return { status: 'no_currency' as const };
-		const known = floorsFor(book, groupCode, line.product);
+		const known = floorsFor(floor_book, warehouse_group_code, line.product);
 		if (!known) return null;
 		const evaluation = evaluateSalesLineFloor({
 			order: {
@@ -258,7 +238,7 @@
 				ordered_on: orderedOn,
 				tax_inclusive: taxInclusive
 			},
-			groupCode,
+			groupCode: warehouse_group_code,
 			product: line.product,
 			unit: line.unit,
 			unitPrice: line.unit_price ?? null,
@@ -303,7 +283,7 @@
 		fulfillmentLine(
 			line.quantity,
 			line.shipped_quantity,
-			delivered.get(`${line.id}/${line.unit}`),
+			delivered?.get(`${line.id}/${line.unit}`),
 			ended || line.line_closed === true
 		);
 
@@ -529,7 +509,7 @@
 					: null)}
 			{#if !lineDate}
 				<Badge inline variant="warning">{ctx.t('orders.fulfillment.no_date')}</Badge>
-			{:else if lineDate < day.today}
+			{:else if lineDate < today}
 				<Badge inline variant="destructive">{ctx.t('orders.fulfillment.overdue')}</Badge>
 			{:else if !isWarehouseId(order['warehouse'])}
 				<Badge inline variant="destructive">{ctx.t('orders.fulfillment.no_warehouse')}</Badge>
@@ -642,7 +622,7 @@
 	{#if info.links.length > 1}
 		<span class="inline-flex flex-wrap items-center gap-1">
 			{#each info.links as link, idx (`${link.poNumber}:${idx}`)}
-				{@const purchase = link.poId ?? purchaseOrderOf(purchases, link.poNumber)}
+				{@const purchase = link.poId ?? purchase_order_of?.(link.poNumber)}
 				{#if idx > 0}<span class="text-muted-foreground">&amp;</span>{/if}
 				{#if purchase}
 					<LineLink to={{ model: 'orders', id: purchase }} name={link.poNumber} />
@@ -652,7 +632,7 @@
 			{/each}
 		</span>
 	{:else}
-		{@const purchase = info.poId ?? purchaseOrderOf(purchases, info.poNumber)}
+		{@const purchase = info.poId ?? purchase_order_of?.(info.poNumber)}
 		{#if purchase && info.poNumber}
 			<LineLink to={{ model: 'orders', id: purchase }} name={info.poNumber} />
 		{:else if info.poNumber}

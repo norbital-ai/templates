@@ -2616,6 +2616,14 @@
 				},
 				{
 					"on": [
+						"direction",
+						"active",
+						"ordered_on",
+						"number"
+					]
+				},
+				{
+					"on": [
 						"party"
 					]
 				},
@@ -5842,6 +5850,13 @@
 						"kind",
 						"status",
 						"issued_on"
+					]
+				},
+				{
+					"on": [
+						"kind",
+						"issued_on",
+						"reference"
 					]
 				},
 				{

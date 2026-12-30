@@ -1604,6 +1604,7 @@ export default messages({
 	'cover.column.date': 'Date',
 	'cover.empty': 'No open deliveries.',
 	'cover.impact.tab': 'Impact',
+	'cover.impact.incomplete_title': 'Add order lines to preview impact',
 	'cover.impact.empty': 'Add a product and a quantity to see what this order does to the others.',
 	'cover.impact.live':
 		'Compares the daily stock projection everybody sees now with the one this order would leave once it is saved, and lists the deliveries whose outcome changes for the worse.\n\nUpdates live as you edit, and as orders, reservations, or Kingdee stock change.',

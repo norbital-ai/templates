@@ -1567,6 +1567,7 @@ export default messages({
 	'cover.column.date': '日期',
 	'cover.empty': '没有未完成的交货。',
 	'cover.impact.tab': '影响',
+	'cover.impact.incomplete_title': '请先添加订单明细以查看影响',
 	'cover.impact.empty': '添加产品和数量后，可查看此订单对其他订单的影响。',
 	'cover.impact.live':
 		'将大家现在看到的每日库存预测，与本订单保存后的预测相比较，列出结果变差的交货。\n\n随您的编辑以及订单、预留或金蝶库存的变化实时更新。',
