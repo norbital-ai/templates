@@ -214,7 +214,7 @@ export const readBooks = (
 						)
 					: Effect.succeed([]);
 			},
-			{ concurrency: 2 }
+			{ concurrency: 1 }
 		),
 		(found) => found.flat()
 	);
@@ -268,7 +268,7 @@ export const readTradeLines = Effect.fnUntraced(function* (
 		account,
 		scope,
 		now,
-		page: 1500,
+		page: 400,
 		gone: deleted,
 		waits: (months) =>
 			`Lines of ${months.join(', ')} name an order, party or product that is not here yet. They are read again.`,
