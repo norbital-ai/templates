@@ -1,7 +1,6 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
-		Button,
 		Combobox,
 		create_values,
 		Field,
@@ -12,6 +11,7 @@
 		Textarea,
 		type FieldEditor,
 		type InsertOf,
+		type RecordAction,
 		type RecordView,
 		use_enum_text
 	} from '@norbital-ai/ui';
@@ -45,6 +45,24 @@
 				})
 			: null
 	);
+	// what orders print now is never edited: its next version is, the draft already begun or a new one from it
+	const recordActions = $derived<readonly RecordAction[]>(
+		view.mode !== 'create' && published
+			? [
+					{
+						key: 'revise',
+						icon: 'lucide:file-pen-line',
+						label: ctx.t('settings.documents.revise'),
+						disabled: !drafts?.current,
+						run: () => {
+							const draft = [...(drafts?.current?.rows ?? [])].sort(newestFirst)[0];
+							if (draft) open_record('document_templates', draft.id);
+							else reviseTemplate(view.record.kind, view.record.locale, view.record);
+						}
+					}
+				]
+			: []
+	);
 </script>
 
 {#snippet longText(field: FieldEditor)}
@@ -70,28 +88,13 @@
 		on_change={(s) => s !== null && field.on_change(s)}
 	/>
 {/snippet}
-<!-- what orders print now is never edited: its next version is, the draft already begun or a new one from it -->
-{#snippet revision()}
-	<Button
-		variant="outline"
-		disabled={!drafts?.current}
-		onclick={() => {
-			if (view.mode === 'create') return;
-			const draft = [...(drafts?.current?.rows ?? [])].sort(newestFirst)[0];
-			if (draft) open_record('document_templates', draft.id);
-			else reviseTemplate(view.record.kind, view.record.locale, view.record);
-		}}
-	>
-		{ctx.t('settings.documents.revise')}
-	</Button>
-{/snippet}
 <!-- a published layout is locked by the model's own constraint -->
 <RecordShell
 	{ctx}
 	of={view.model}
 	mode={view.mode}
 	{...view.mode === 'create' ? { values } : { id: view.record.id }}
-	{...published ? { footer_actions: revision } : {}}
+	record_actions={recordActions}
 	on_done={(o) => {
 		if (view.mode !== 'create' || o.kind !== 'committed' || !o.records[0]) return;
 		open_record(view.model, o.records[0].id);

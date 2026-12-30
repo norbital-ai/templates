@@ -732,9 +732,9 @@
 						return (
 							blank.length === 0 &&
 							!draftLines.some(draftReserveInvalid) &&
+							!draftLines.some((line) => line.product === null || line.quantity.trim() === '') &&
 							(mode === 'create' ||
-								(!savedLines.some((line) => required.some((field) => incomplete(line, field))) &&
-									!draftLines.some((line) => line.product === null || line.quantity.trim() === '')))
+								!savedLines.some((line) => required.some((field) => incomplete(line, field))))
 						);
 					})
 				)
@@ -965,15 +965,14 @@
 				estimated_delivery_date: g.estimated_delivery_date
 			};
 		});
-		const lineCreates = draftLines.flatMap((l) => {
-			if (l.product === null || l.quantity.trim() === '') return [];
+		// Keep partial draft lines (blank product or quantity) queued so auto-saved create drafts
+		// never lose half-typed rows on close/reload; completeness is enforced in `before_submit`.
+		const lineCreates = draftLines.map((l) => {
 			const seq = seqByGroupId.get(l.groupId);
-			return [
-				{
-					...(seq !== undefined ? { batch_sequence: seq } : {}),
-					...lineValues(l)
-				}
-			];
+			return {
+				...(seq !== undefined ? { batch_sequence: seq } : {}),
+				...lineValues(l)
+			};
 		});
 		return { groups: groupCreates, lines: lineCreates };
 	});

@@ -673,8 +673,6 @@ export default messages({
 	'commission.gap_from': '自 {from} 起（持续中）',
 	'commission.gap_days': '共 {days} 天无规则覆盖',
 	'commission.gap_hint': '当前无生效提成规则——此区间内的订单不计提成',
-	'commission.gaps_banner':
-		'提成时间线存在 {count} 处空窗期。空窗期内的订单不计提成；点击下方空窗期可补建规则。',
 	'commission.per_unit': '每{unit} {amount}',
 	'commission.of_spread': '超出最低价部分的 {percent}%',
 	'commission.own_formula': '自定义公式',

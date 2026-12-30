@@ -1,7 +1,6 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
-		Button,
 		Combobox,
 		Field,
 		Form,
@@ -11,6 +10,7 @@
 		open_record,
 		use_act,
 		type FieldEditor,
+		type RecordAction,
 		type RecordView,
 		type Value
 	} from '@norbital-ai/ui';
@@ -107,6 +107,32 @@
 			]),
 			{ saved: t('type.published') }
 		);
+
+	const recordActions = $derived.by<readonly RecordAction[]>(() => {
+		if (view.mode === 'view' && record?.status === 'draft') {
+			return [
+				{
+					key: 'publish',
+					icon: 'lucide:circle-check',
+					label: t('type.publish'),
+					disabled: act.pending,
+					run: () => publish(record)
+				}
+			];
+		}
+		if (record?.status === 'published') {
+			return [
+				{
+					key: 'new-version',
+					icon: 'lucide:copy-plus',
+					label: t('type.new_version'),
+					disabled: act.pending,
+					run: () => newVersion(record)
+				}
+			];
+		}
+		return [];
+	});
 </script>
 
 {#snippet lines(
@@ -251,18 +277,6 @@
 	<span class="text-sm">{(record?.named_by ?? []).map(named).join(', ') || '—'}</span>
 {/snippet}
 
-{#snippet actions()}
-	{#if view.mode === 'view' && record?.status === 'draft'}
-		<Button variant="brand" disabled={act.pending} onclick={() => publish(record)}>
-			{t('type.publish')}
-		</Button>
-	{:else if record?.status === 'published'}
-		<Button variant="outline" disabled={act.pending} onclick={() => newVersion(record)}>
-			{t('type.new_version')}
-		</Button>
-	{/if}
-{/snippet}
-
 <RecordShell
 	{ctx}
 	of="document_types"
@@ -270,7 +284,7 @@
 	{...record === null
 		? { values: view.mode === 'create' ? view.values : {} }
 		: { id: record.id, subtitle: ['status'] }}
-	footer_actions={actions}
+	record_actions={recordActions}
 >
 	<Form
 		{ctx}

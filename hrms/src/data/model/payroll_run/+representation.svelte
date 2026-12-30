@@ -1,16 +1,12 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Stack } from '@norbital-ai/ui/layout';
-	import { Effect } from 'effect';
-	import { fork } from '@norbital-ai/ui/effect';
 	import {
 		Alert,
-		Button,
-		confirm_action,
 		Form,
 		RecordShell,
 		Table,
-		use_act,
+		type RecordAction,
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { moneyKind } from '../../../lib/ui/format/money_kind.js';
@@ -30,7 +26,6 @@
 		'entity_id',
 		'pay_group_id'
 	] as const;
-	const moving = use_act(ctx);
 	/** What HR does with a run: a draft is closed, and the last one closed may be reopened. */
 	const MOVES = {
 		CLOSED: {
@@ -79,26 +74,30 @@
 			? { to, direct, label: ctx.t(MOVES[to][direct ? 'label' : 'request']) }
 			: null;
 	});
-	const go = () => {
-		if (record === null || move === null || moving.pending) return;
+	const recordActions = $derived.by<readonly RecordAction[]>(() => {
+		if (record === null || move === null) return [];
 		const target = { id: record.id, revision: record.revision };
 		const { to, direct, label } = move;
-		fork(
-			confirm_action({
-				title: ctx.t(MOVES[to][direct ? 'confirm' : 'confirm_request'], {
-					number: record.run_number,
-					period: record.period
-				}),
-				body: ctx.t(MOVES[to].effect),
-				confirm_label: label
-			}).pipe(
-				Effect.map((agreed) => {
-					if (!agreed || move?.to !== to || record?.id !== target.id) return;
-					moving.run(ctx.update.payroll_run([{ target, set: { state: to } }]));
-				})
-			)
-		);
-	};
+		return [
+			{
+				key: to === 'CLOSED' ? 'close-run' : 'reopen-run',
+				icon: to === 'CLOSED' ? 'lucide:lock' : 'lucide:rotate-ccw',
+				label,
+				confirm: {
+					title: ctx.t(MOVES[to][direct ? 'confirm' : 'confirm_request'], {
+						number: record.run_number,
+						period: record.period
+					}),
+					body: ctx.t(MOVES[to].effect),
+					confirm_label: label
+				},
+				run: () => {
+					if (move?.to !== to || record?.id !== target.id) return;
+					return ctx.update.payroll_run([{ target, set: { state: to } }]);
+				}
+			}
+		];
+	});
 	// where its calculation stands: being worked out, or why it cannot be. A revision from before runs said so holds none
 	const calculation = $derived(record?.calculation);
 	// the run's company pays in its law's currency
@@ -124,19 +123,12 @@
 	const MONEY = $derived(moneyKind(paidIn?.current?.rows[0]?.currency));
 </script>
 
-{#snippet actions()}{#if move !== null}<Button
-			variant={move.to === 'CLOSED' ? 'default' : 'outline'}
-			disabled={moving.pending}
-			onclick={go}
-		>
-			{move.label}
-		</Button>{/if}{/snippet}
 <RecordShell
 	{ctx}
 	of="payroll_run"
 	mode={view.mode}
 	{...record === null ? { values: view.mode === 'create' ? view.values : {} } : { id: record.id }}
-	footer_actions={actions}
+	record_actions={recordActions}
 >
 	{#if record === null}
 		<Form {ctx} of="payroll_run" mode="create" values={view.mode === 'create' ? view.values : {}} />

@@ -755,8 +755,6 @@ export default messages({
 	'commission.gap_from': 'From {from} (ongoing)',
 	'commission.gap_days': '{days} days uncovered',
 	'commission.gap_hint': 'No commission rule in force — orders dated here earn no commission',
-	'commission.gaps_banner':
-		'{count} chronological gap(s) in commission coverage. Orders dated inside a gap earn no commission; click a gap below to fill it.',
 	'commission.per_unit': '{amount} per {unit}',
 	'commission.of_spread': '{percent}% of the margin over the minimum price',
 	'commission.own_formula': 'Own formula',

@@ -3,7 +3,6 @@
 	import {
 		Alert,
 		Badge,
-		Button,
 		Field,
 		Form,
 		RecordShell,
@@ -11,9 +10,11 @@
 		Sheet,
 		Table,
 		TableSkeleton,
+		automation_outcome,
 		format,
 		open_record,
 		value_object,
+		type RecordAction,
 		type RecordSection,
 		type RecordView,
 		type Value
@@ -173,7 +174,7 @@
 
 	const adviceStart = $derived(record?.start_date ?? record?.expected_draw_date ?? null);
 	const converts = $derived(record === null ? undefined : CONVERTIBLE[record.product]?.[0]);
-	let sheet = $state<null | 'allocate' | 'advice' | 'settle' | 'close' | 'cancel'>(null);
+	let sheet = $state<null | 'allocate' | 'advice' | 'settle' | 'close'>(null);
 	let run = $state<string | null>(null);
 	const defaultFacility = $derived(
 		record?.facility ?? allocationQuotes.find((q) => q.ok)?.facility ?? null
@@ -193,6 +194,68 @@
 		)
 			run = outcome.output.id;
 	};
+	const recordActions = $derived.by<readonly RecordAction[]>(() => {
+		if (record === null) return [];
+		const row = record;
+		const items: RecordAction[] = [];
+		if (row.status === 'earmarked' && mayTreasury) {
+			items.push({
+				key: 'allocate',
+				icon: 'lucide:landmark',
+				label: t('app.line.allocate'),
+				run: () => {
+					sheet = 'allocate';
+				}
+			});
+		}
+		if (mayTreasury && openForAdvice) {
+			items.push({
+				key: 'record_advice',
+				icon: 'lucide:file-scan',
+				label: t('app.line.record_advice'),
+				run: () => {
+					openRun('advice');
+				}
+			});
+		}
+		if (mayTreasury && canSettle) {
+			items.push({
+				key: 'settle',
+				icon: 'lucide:badge-check',
+				label: t('app.line.settle'),
+				run: () => {
+					openRun('settle');
+				}
+			});
+		}
+		if (mayTreasury && bill) {
+			items.push({
+				key: 'close_bill',
+				icon: 'lucide:arrow-left-right',
+				label: t('app.line.close_bill'),
+				run: () => {
+					sheet = 'close';
+				}
+			});
+		}
+		if (row.status === 'earmarked' && mayCancel) {
+			items.push({
+				key: 'cancel',
+				icon: 'lucide:ban',
+				label: t('app.line.cancel'),
+				group: 'danger',
+				destructive: true,
+				confirm: {
+					title: t('app.line.cancel'),
+					body: t('automations.drawdown_cancel.description'),
+					confirm_label: t('app.line.cancel'),
+					destructive: true
+				},
+				run: () => automation_outcome(ctx.run('drawdown_cancel', { earmark: [row.id] }))
+			});
+		}
+		return items;
+	});
 </script>
 
 {#snippet eligibilityCell({ value }: { value: boolean | undefined })}
@@ -332,31 +395,6 @@
 	/>
 {/snippet}
 
-{#snippet next()}
-	{#if record?.status === 'earmarked'}
-		{#if mayTreasury}
-			<Button variant="brand" onclick={() => (sheet = 'allocate')}>{t('app.line.allocate')}</Button>
-		{/if}
-		{#if mayCancel}
-			<Button variant="outline" onclick={() => (sheet = 'cancel')}>{t('app.line.cancel')}</Button>
-		{/if}
-	{/if}
-	{#if mayTreasury && openForAdvice}
-		<Button
-			variant={record?.status === 'applied' ? 'brand' : 'outline'}
-			onclick={() => openRun('advice')}
-		>
-			{t('app.line.record_advice')}
-		</Button>
-	{/if}
-	{#if mayTreasury && canSettle}
-		<Button variant="brand" onclick={() => openRun('settle')}>{t('app.line.settle')}</Button>
-	{/if}
-	{#if mayTreasury && bill}
-		<Button variant="outline" onclick={() => (sheet = 'close')}>{t('app.line.close_bill')}</Button>
-	{/if}
-{/snippet}
-
 {#if record === null}
 	<RecordShell
 		{ctx}
@@ -372,7 +410,7 @@
 		{sections}
 		id={record.id}
 		subtitle={['supplier', 'due_date']}
-		footer_actions={next}
+		record_actions={recordActions}
 		tabs={[
 			{
 				name: 'figures',
@@ -560,20 +598,6 @@
 			}}
 			fields={['date', 'settlement', 'charges']}
 			submit={t('app.line.close_bill')}
-			on_outcome={done}
-		/>
-	</Sheet>
-	<Sheet
-		open={sheet === 'cancel'}
-		on_open_change={(o) => !o && (sheet = null)}
-		title={t('app.line.cancel')}
-	>
-		<Form
-			{ctx}
-			of={{ automation: 'drawdown_cancel' }}
-			values={{ earmark: [record.id] }}
-			fields={[]}
-			submit={t('app.line.cancel')}
 			on_outcome={done}
 		/>
 	</Sheet>

@@ -2,8 +2,6 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
-		Button,
-		confirm_action,
 		Field,
 		Form,
 		format,
@@ -11,11 +9,10 @@
 		Section,
 		Table,
 		use_act,
+		type RecordAction,
 		type RecordView
 	} from '@norbital-ai/ui';
-	import { fork } from '@norbital-ai/ui/effect';
 	import { Grid, Stack } from '@norbital-ai/ui/layout';
-	import { Effect } from 'effect';
 	import { payTotals } from '../../../lib/commission-pay.js';
 	import ReportTotals from '../../../lib/ui/report-totals.svelte';
 
@@ -87,35 +84,39 @@
 				: null
 	);
 	const draft = $derived(run?.status === 'draft' && !run.$approval ? run : null);
-	function close() {
-		if (draft === null || closes === null || act.pending) return;
-		const target = { id: draft.id, revision: draft.revision };
-		const set = { status: 'closed' } as const;
-		fork(
-			confirm_action({
-				title: ctx.t(`commission.${closes}_confirm`, {
-					month,
-					amount: payTotals(ctx, totals)
-				}),
-				body: ctx.t('commission.close_effect'),
-				confirm_label: ctx.t(`commission.${closes}`),
-				cancel_label: ctx.t('component.cancel')
-			}).pipe(
-				Effect.map((agreed) => {
-					if (agreed) act.run(ctx.update.commission_runs([{ target, set }]));
-				})
-			)
-		);
-	}
+	const recordActions = $derived<readonly RecordAction[]>(
+		draft !== null && closes !== null
+			? [
+					{
+						key: 'close',
+						icon: 'lucide:lock',
+						label: ctx.t(`commission.${closes}`),
+						disabled: act.pending || !paid?.current,
+						confirm: {
+							title: ctx.t(`commission.${closes}_confirm`, {
+								month,
+								amount: payTotals(ctx, totals)
+							}),
+							body: ctx.t('commission.close_effect'),
+							confirm_label: ctx.t(`commission.${closes}`),
+							cancel_label: ctx.t('component.cancel')
+						},
+						run: () => {
+							if (act.pending) return;
+							act.run(
+								ctx.update.commission_runs([
+									{
+										target: { id: draft.id, revision: draft.revision },
+										set: { status: 'closed' }
+									}
+								])
+							);
+						}
+					}
+				]
+			: []
+	);
 </script>
-
-{#snippet actions()}
-	{#if draft !== null && closes !== null}
-		<Button disabled={act.pending || !paid?.current} onclick={close}>
-			{ctx.t(`commission.${closes}`)}
-		</Button>
-	{/if}
-{/snippet}
 
 {#snippet runSummary()}
 	<ReportTotals rows={paid?.current ? figures : null} labels={shown.map(said)} />
@@ -128,7 +129,7 @@
 	{...run === null
 		? { values: view.mode === 'create' ? view.values : {} }
 		: { id: run.id, title: month, subtitle: run.number }}
-	footer_actions={actions}
+	record_actions={recordActions}
 >
 	{#if run !== null}
 		<Stack size="fill" gap="md">

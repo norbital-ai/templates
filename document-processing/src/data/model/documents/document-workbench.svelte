@@ -20,6 +20,7 @@
 		confirm_action,
 		use_act,
 		use_record_controller,
+		type RecordAction,
 		type RecordView,
 		type Value as FieldValue
 	} from '@norbital-ai/ui';
@@ -296,18 +297,59 @@
 			}),
 			{ then: ({ output }) => (exported = { sync: 'values', run: output.id }) }
 		);
-	const confirmReading = () =>
-		fork(
-			confirm_action({
-				title: t('read.again_title'),
-				body: t('read.again_hint'),
-				confirm_label: t('read.again')
-			}).pipe(
-				Effect.map((yes) => {
-					if (yes) readAgain();
-				})
-			)
-		);
+
+	const recordActions = $derived.by<readonly RecordAction[]>(() => {
+		if (view.mode !== 'view') return [];
+		const list: RecordAction[] = [];
+		if (moves.includes('approved')) {
+			list.push({
+				key: 'approve',
+				icon: 'lucide:check',
+				label: t('review.approve'),
+				disabled: act.pending,
+				run: () => {
+					approve();
+				}
+			});
+		}
+		if (closed && moves.includes('needs_review')) {
+			list.push({
+				key: 'reopen',
+				icon: 'lucide:rotate-ccw',
+				label: t('review.reopen'),
+				disabled: act.pending,
+				run: () => decide('needs_review')
+			});
+		}
+		if (mayCorrect && record.status === 'needs_review') {
+			list.push({
+				key: 'read-again',
+				icon: 'lucide:scan-text',
+				label: t('read.again'),
+				disabled: act.pending,
+				confirm: {
+					title: t('read.again_title'),
+					body: t('read.again_hint'),
+					confirm_label: t('read.again')
+				},
+				run: readAgain
+			});
+		}
+		if (moves.includes('rejected')) {
+			list.push({
+				key: 'reject',
+				icon: 'lucide:ban',
+				label: t('review.reject'),
+				group: 'danger',
+				destructive: true,
+				disabled: act.pending,
+				run: () => {
+					deciding = 'rejected';
+				}
+			});
+		}
+		return list;
+	});
 
 	const tabs = $derived([
 		{
@@ -463,32 +505,6 @@
 	{/if}
 {/snippet}
 
-{#snippet footerActions()}
-	{#if view.mode === 'view'}
-		{#if mayCorrect && record.status === 'needs_review'}
-			<Button variant="ghost" disabled={act.pending} onclick={confirmReading}>
-				{t('read.again')}
-			</Button>
-		{/if}
-		{#if moves.includes('rejected')}
-			<Button variant="outline" disabled={act.pending} onclick={() => (deciding = 'rejected')}>
-				{t('review.reject')}
-			</Button>
-		{/if}
-		{#if closed && moves.includes('needs_review')}
-			<Button variant="outline" disabled={act.pending} onclick={() => decide('needs_review')}>
-				{t('review.reopen')}
-			</Button>
-		{/if}
-		{#if moves.includes('approved')}
-			<Button variant="brand" disabled={act.pending} onclick={approve}>
-				<Icon name="lucide:check" class="size-4" />
-				{t('review.approve')}
-			</Button>
-		{/if}
-	{/if}
-{/snippet}
-
 <RecordShell
 	{ctx}
 	of="documents"
@@ -496,7 +512,7 @@
 	subtitle={record.title === null
 		? ['document_type_id', 'status']
 		: ['doc_no', 'document_type_id', 'status']}
-	footer_actions={footerActions}
+	record_actions={recordActions}
 	{...closed ? { lock: t('review.closed') } : {}}
 >
 	{#snippet children()}

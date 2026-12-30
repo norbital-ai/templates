@@ -1,14 +1,13 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
-		Button,
 		ChildGrid,
 		Form,
-		Icon,
 		RecordShell,
 		RunStatus,
 		Sheet,
 		use_act,
+		type RecordAction,
 		type RecordSection,
 		type RecordView
 	} from '@norbital-ai/ui';
@@ -177,26 +176,33 @@
 		if (record === null) return;
 		readAgain(ctx, act, { model: 'facility_form', id: record.id });
 	};
+	const recordActions = $derived.by<readonly RecordAction[]>(() => {
+		if (record === null || view.mode === 'create') return [];
+		const items: RecordAction[] = [];
+		if (canReread && record.read_status !== 'failed') {
+			items.push({
+				key: 'read_again',
+				icon: 'lucide:refresh-cw',
+				label: t('app.reading.again'),
+				disabled: act.pending,
+				run: again
+			});
+		}
+		items.push({
+			key: 'download_pack',
+			icon: 'lucide:file-down',
+			label: t('app.forms.pack'),
+			group: 'documents',
+			disabled: act.pending,
+			run: downloadPack
+		});
+		return items;
+	});
 </script>
 
 {#snippet attachmentsTab()}
 	{#if record !== null}
 		<ChildGrid {ctx} of="facility_form" id={record.id} relation="attachments" />
-	{/if}
-{/snippet}
-
-{#snippet actions()}
-	{#if record !== null && view.mode !== 'create'}
-		{#if canReread && record.read_status !== 'failed'}
-			<Button variant="outline" disabled={act.pending} onclick={again}>
-				<Icon name="lucide:refresh-cw" class="size-4" />
-				{t('app.reading.again')}
-			</Button>
-		{/if}
-		<Button variant="brand" disabled={act.pending} onclick={downloadPack}>
-			<Icon name="lucide:file-down" class="size-4" />
-			{t('app.forms.pack')}
-		</Button>
 	{/if}
 {/snippet}
 
@@ -220,7 +226,7 @@
 		of="facility_form"
 		id={record.id}
 		subtitle={['vendor', 'pay_by_date', 'read_status']}
-		footer_actions={actions}
+		record_actions={recordActions}
 		{...record.read_status === 'failed' || readHint === '' ? {} : { hint: readHint }}
 		tabs={[
 			{

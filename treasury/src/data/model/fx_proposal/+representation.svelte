@@ -1,13 +1,12 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
-		Button,
 		Form,
-		Icon,
 		RecordShell,
 		Table,
 		open_record,
 		use_act,
+		type RecordAction,
 		type RecordSection,
 		type RecordView
 	} from '@norbital-ai/ui';
@@ -40,6 +39,21 @@
 	);
 	const alternativesList = $derived(readAlternatives?.current?.rows ?? []);
 	const readHint = $derived(decodeNotes(record?.read_note, t).join(' · '));
+	const recordActions = $derived.by<readonly RecordAction[]>(() => {
+		if (record === null || !mayRead || record.read_status === 'failed') return [];
+		const proposal = record;
+		return [
+			{
+				key: 'read_again',
+				icon: 'lucide:refresh-cw',
+				label: t('app.reading.again'),
+				disabled: act.pending,
+				run: () => {
+					readAgain(ctx, act, { ...proposal, model: 'fx_proposal' });
+				}
+			}
+		];
+	});
 </script>
 
 {#snippet alternativesTab()}
@@ -78,20 +92,6 @@
 	{/if}
 {/snippet}
 
-{#snippet next()}
-	{#if record !== null && mayRead && record.read_status !== 'failed'}
-		{@const proposal = record}
-		<Button
-			variant="outline"
-			disabled={act.pending}
-			onclick={() => readAgain(ctx, act, { ...proposal, model: 'fx_proposal' })}
-		>
-			<Icon name="lucide:refresh-cw" class="size-4" />
-			{t('app.reading.again')}
-		</Button>
-	{/if}
-{/snippet}
-
 {#if record === null}
 	<RecordShell
 		{ctx}
@@ -108,7 +108,7 @@
 		of="fx_proposal"
 		id={record.id}
 		subtitle={['bank', 'read_status']}
-		footer_actions={next}
+		record_actions={recordActions}
 		{...record.read_status !== 'checked' || readHint === '' ? {} : { hint: readHint }}
 		tabs={[
 			{

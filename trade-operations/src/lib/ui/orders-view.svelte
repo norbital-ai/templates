@@ -78,6 +78,7 @@
 	import OrderTotals from './order-totals.svelte';
 	import OrderLinesSubtable, { inlineLinesOf, isLateOrder } from './order-lines-subtable.svelte';
 
+	const isProductId = Schema.is(id_of('products'));
 	const isOrderId = Schema.is(id_of('orders'));
 	const actor = $derived(ctx.actor?.kind === 'member' ? ctx.actor : null);
 	const canCreate = (dir: 'sales' | 'purchasing') =>
@@ -132,14 +133,10 @@
 		},
 		'lines.packaging': { fields: ['name'] },
 		'lines.group': { fields: ['estimated_delivery_date'] },
-		...(showSalesPoColumns
+		...(direction === 'sales' && showSalesPoColumns
 			? {
 					'lines.purchase_order': {
 						fields: ['number', 'ordered_on', 'currency', 'kingdee']
-					},
-					'lines.purchase_order.lines': {
-						fields: ['product', 'unit_price', 'currency', 'unit'],
-						limit: 50
 					},
 					'lines.purchase_order_line': {
 						fields: ['product', 'unit_price', 'currency', 'unit']
@@ -167,9 +164,25 @@
 	// what is still open, each time the page opens
 	let scope = $state<OrderScope>('active');
 	let onlyAtRisk = $state(false);
-	// Live per-warehouse stock projection on Sales: flags unfulfillable SOs without extra per-row reads.
+	let visibleOrderRows = $state.raw<readonly Row[]>([]);
+	const visibleProductIds = $derived.by((): readonly Id<'products'>[] => {
+		const ids = new Set<Id<'products'>>();
+		for (const row of visibleOrderRows) {
+			for (const line of inlineLinesOf(row)) {
+				if (isProductId(line.product)) ids.add(line.product);
+			}
+		}
+		return [...ids].toSorted();
+	});
+	// Live per-warehouse stock projection on Sales: scoped to the visible page's SKUs unless filtering all At-risk orders.
 	const salesStockRead = $derived(
-		direction === 'sales' && Boolean(ctx.catalog?.stock_snapshots) ? stockReadFor(ctx) : null
+		direction === 'sales' && Boolean(ctx.catalog?.stock_snapshots)
+			? onlyAtRisk
+				? stockReadFor(ctx)
+				: visibleProductIds.length > 0
+					? stockReadFor(ctx, visibleProductIds)
+					: null
+			: null
 	);
 	const salesProjected = $derived(
 		salesStockRead?.current
@@ -544,6 +557,9 @@
 		}}
 		order_by={[{ ordered_on: 'desc' }, { number: 'desc' }]}
 		include={orderInclude}
+		on_rows={(rows) => {
+			visibleOrderRows = rows;
+		}}
 		row_detail={orderLinesDetail}
 		has_row_detail={(row) => inlineLinesOf(row).length > 0}
 		collapsible_detail

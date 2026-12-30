@@ -40,15 +40,20 @@ import type { ReservationExpiry } from '../service/reservation/+service.js';
  * together, once all are read, and only whole: a read cut at its limit holds part of the stock or of the open lines, so
  * no figure comes of it and every page that asks is told why.
  */
-export const stockReadFor = (ctx: PageContext) => {
+export const stockReadFor = (ctx: PageContext, products?: readonly Id<'products'>[]) => {
 	const commitmentsQuery = commitmentQueryFor(
 		Boolean(ctx.catalog?.source_stock_commitments?.fields?.entries)
 	);
 	const reads = {
-		...stockReads(ctx, undefined, commitmentsQuery),
-		stock_balance_history: ctx.query.stock_balance_history(daysAheadRead(ctx.clock('day').today))
+		...stockReads(ctx, products, commitmentsQuery),
+		stock_balance_history: ctx.query.stock_balance_history(
+			daysAheadRead(ctx.clock('day').today, products)
+		)
 	};
-	const sums = ctx.query.order_lines(othersRead);
+	const sums = ctx.query.order_lines({
+		...othersRead,
+		where: { ...othersRead.where, ...(products ? { product: { in: products } } : {}) }
+	});
 	const all = () =>
 		Option.getOrUndefined(
 			Option.all({

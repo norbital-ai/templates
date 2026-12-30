@@ -3,14 +3,13 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
-		Button,
 		FieldControl,
 		Icon,
 		Input,
 		RecordShell,
 		Table,
 		format,
-		use_act,
+		type RecordAction,
 		type RecordSection,
 		type RecordView
 	} from '@norbital-ai/ui';
@@ -204,25 +203,32 @@
 				}))
 	);
 
-	const act = use_act(ctx);
-	const move = (status: 'draft' | 'live') => {
-		if (record === null) return;
-		act.run(ctx.update.fx_deal([{ target: record, set: { status } }]));
-	};
+	const recordActions = $derived.by<readonly RecordAction[]>(() => {
+		if (!mayEdit || record === null) return [];
+		const row = record;
+		if (row.status === 'proposal') {
+			return [
+				{
+					key: 'traded',
+					icon: 'lucide:handshake',
+					label: t('fx.traded'),
+					run: () => ctx.update.fx_deal([{ target: row, set: { status: 'draft' } }])
+				}
+			];
+		}
+		if (row.status === 'draft') {
+			return [
+				{
+					key: 'confirm',
+					icon: 'lucide:check',
+					label: t('fx.confirm'),
+					run: () => ctx.update.fx_deal([{ target: row, set: { status: 'live' } }])
+				}
+			];
+		}
+		return [];
+	});
 </script>
-
-{#snippet next()}
-	{#if mayEdit && record?.status === 'proposal'}
-		<Button variant="brand" disabled={act.pending} onclick={() => move('draft')}>
-			{t('fx.traded')}
-		</Button>
-	{/if}
-	{#if mayEdit && record?.status === 'draft'}
-		<Button variant="brand" disabled={act.pending} onclick={() => move('live')}>
-			{t('fx.confirm')}
-		</Button>
-	{/if}
-{/snippet}
 
 {#snippet today()}
 	<Stack gap="md">
@@ -366,7 +372,7 @@
 		{sections}
 		id={record.id}
 		subtitle={['pair', 'structure']}
-		footer_actions={next}
+		record_actions={recordActions}
 		tabs={[
 			{ name: 'today', title: t('fx.tab.today'), icon: 'lucide:gauge', body: today },
 			{ name: 'results', title: t('fx.tab.results'), icon: 'lucide:list-checks', body: outcomes },

@@ -1,27 +1,47 @@
 <script lang="ts">
 	/** One dated change to a law: its date and what it changes. Here it is edited, moved to another date or deleted. */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { RecordShell, type RecordView } from '@norbital-ai/ui';
-	import DeleteButton from '../../../../lib/ui/person/delete_button.svelte';
+	import { RecordShell, type RecordAction, type RecordView } from '@norbital-ai/ui';
+	import { Effect } from 'effect';
 
 	let { view, ctx }: { view: RecordView<'jurisdiction_change'>; ctx: PageContext } = $props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
+	const deletion = $derived(view.mode === 'create' ? undefined : view.capabilities?.delete);
+	const recordActions = $derived.by<readonly RecordAction[]>(() => {
+		if (record === null || (deletion?.allowed !== true && deletion?.proposal !== true)) return [];
+		const target = { id: record.id, revision: record.revision };
+		const label = ctx.t('law_changes.delete');
+		return [
+			{
+				key: 'delete',
+				icon: 'lucide:trash-2',
+				label,
+				group: 'danger',
+				destructive: true,
+				confirm: {
+					title: ctx.t('law_changes.delete_title'),
+					body: ctx.t('law_changes.delete_body'),
+					confirm_label: label,
+					destructive: true
+				},
+				run: () =>
+					ctx.delete.jurisdiction_change([{ target }]).pipe(
+						Effect.tap((outcome) =>
+							Effect.sync(() => {
+								if (outcome.kind === 'committed') history.back();
+							})
+						)
+					)
+			}
+		];
+	});
 </script>
-
-{#snippet actions()}{#if record !== null}<DeleteButton
-			{ctx}
-			label={ctx.t('law_changes.delete')}
-			title={ctx.t('law_changes.delete_title')}
-			body={ctx.t('law_changes.delete_body')}
-			act={() =>
-				ctx.delete.jurisdiction_change([{ target: { id: record.id, revision: record.revision } }])}
-		/>{/if}{/snippet}
 
 <RecordShell
 	{ctx}
 	of="jurisdiction_change"
 	mode={view.mode}
-	footer_actions={actions}
+	record_actions={recordActions}
 	fields={['jurisdiction_code', 'effective_from', 'law']}
 	{...record === null ? { values: view.mode === 'create' ? view.values : {} } : { id: record.id }}
 />

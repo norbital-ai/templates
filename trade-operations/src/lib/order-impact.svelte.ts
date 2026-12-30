@@ -55,7 +55,6 @@ export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 	const fullDetail = $derived(
 		Boolean((ctx.actor?.kind === 'member' && ctx.actor.admin) || ctx.policies.includes('manager'))
 	);
-	const read = $derived(order === null ? null : stockReadFor(ctx));
 	// everyone's figures are the approved ones: whoever reads the order sees them with what it asks for
 	const id = $derived(order?.order ?? null);
 	const own = $derived(
@@ -68,6 +67,17 @@ export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 						order: { is: { ...openLinesRead.where.order.is, id: { eq: id } } }
 					}
 				})
+	);
+	const impactProducts = $derived.by((): readonly Id<'products'>[] | null => {
+		if (order === null) return null;
+		if (own !== null && own.current === undefined) return null;
+		const ids = new Set<Id<'products'>>();
+		for (const line of order.written?.lines ?? []) ids.add(line.product);
+		for (const line of own?.current?.rows ?? []) ids.add(line.product);
+		return [...ids].toSorted();
+	});
+	const read = $derived(
+		impactProducts !== null && impactProducts.length > 0 ? stockReadFor(ctx, impactProducts) : null
 	);
 	// the read is live: it changes when an order, a reservation or Kingdee's stock does. Whatever changed, and however
 	// much of it, one frame works it out once.

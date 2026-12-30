@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { canManageHr } from '../../../service/hr_access/+service.js';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { AppShell, Grid, Inline, Scroll, Split, Stack } from '@norbital-ai/ui/layout';
+	import { AppShell, Grid, Inline, Scroll, Split, Stack, Surface } from '@norbital-ai/ui/layout';
 	import {
 		Button,
 		Combobox,
@@ -105,14 +105,6 @@
 		if (outcome.kind === 'committed') reset();
 	};
 </script>
-
-{#snippet inForce()}{#if law && Object.keys(patch).length > 0}<LawSave
-			{ctx}
-			id="law-effective-from"
-			choose
-			bind:always
-			bind:date={() => changesOn ?? law.on, (next) => (changesOn = next)}
-		/>{/if}{/snippet}
 
 {#snippet general()}{#if head}<Form
 			{ctx}
@@ -276,34 +268,47 @@
 			</div>
 		</div>
 	{/snippet}
-	{#if head}{#key head.code}<RecordShell
-				{ctx}
-				of="jurisdiction"
-				id={head.id}
-				header={false}
-				footer_actions={inForce}
-			>
-				<Tabs
-					landmark="tabs"
-					tabs={[
-						{
-							name: 'general',
-							title: ctx.t('app.settings.general'),
-							body: general,
-							keep_alive: true
-						},
-						{
-							name: 'lookup',
-							title: ctx.t('app.settings.lookup'),
-							body: lookup,
-							keep_alive: true
-						},
-						{ name: 'catalog', title: ctx.t('app.settings.catalog'), body: catalog },
-						{ name: 'rules', title: ctx.t('law_family.registered_rule'), body: rules },
-						{ name: 'behaviour', title: ctx.t('law_family.registered_effect'), body: behaviour },
-						{ name: 'change_log', title: ctx.t('app.settings.change_log'), body: changeLog }
-					]}
-				/>
+	{#if head}{#key head.code}<RecordShell {ctx} of="jurisdiction" id={head.id} header={false}>
+				<Stack size="fill" gap="sm">
+					<Stack size="fill">
+						<Tabs
+							landmark="tabs"
+							tabs={[
+								{
+									name: 'general',
+									title: ctx.t('app.settings.general'),
+									body: general,
+									keep_alive: true
+								},
+								{
+									name: 'lookup',
+									title: ctx.t('app.settings.lookup'),
+									body: lookup,
+									keep_alive: true
+								},
+								{ name: 'catalog', title: ctx.t('app.settings.catalog'), body: catalog },
+								{ name: 'rules', title: ctx.t('law_family.registered_rule'), body: rules },
+								{
+									name: 'behaviour',
+									title: ctx.t('law_family.registered_effect'),
+									body: behaviour
+								},
+								{ name: 'change_log', title: ctx.t('app.settings.change_log'), body: changeLog }
+							]}
+						/>
+					</Stack>
+					{#if law && Object.keys(patch).length > 0}
+						<Surface tone="subtle" padding="sm" radius="control" class="shrink-0">
+							<LawSave
+								{ctx}
+								id="law-effective-from"
+								choose
+								bind:always
+								bind:date={() => changesOn ?? law.on, (next) => (changesOn = next)}
+							/>
+						</Surface>
+					{/if}
+				</Stack>
 			</RecordShell>{/key}
 	{:else}<EmptyState title={ctx.t('app.settings.choose_jurisdiction_empty')} />{/if}
 </AppShell>

@@ -4,7 +4,7 @@
 	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { InsertOf } from '@norbital-ai/ui';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Alert, Button, EmptyState, Icon, Timeline, format, open_record } from '@norbital-ai/ui';
+	import { Button, EmptyState, Icon, Timeline, format, open_record } from '@norbital-ai/ui';
 	import { AppShell, Cluster, Stack } from '@norbital-ai/ui/layout';
 	import { DEFAULT_COMMISSION_EXPRESSION } from '../../service/commission/+service.js';
 	import { commissionTimeline } from '../../service/commission/+service.js';
@@ -80,11 +80,9 @@
 					timeline.find(
 						(e): e is Extract<typeof e, { kind: 'rule' }> => e.kind === 'rule' && e.rule.active
 					)?.rule ?? own[0];
-				const gapCount = timeline.filter((e) => e.kind === 'gap').length;
 				return {
 					currency,
 					latest,
-					gapCount,
 					entries: timeline.map((item) => {
 						if (item.kind === 'gap') {
 							return {
@@ -160,7 +158,7 @@
 	variant="page"
 >
 	<Stack gap="lg">
-		{#each currencies as { currency, latest, gapCount, entries } (currency)}
+		{#each currencies as { currency, latest, entries } (currency)}
 			<Stack gap="sm">
 				<Cluster justify="between" align="center">
 					<h2 class="text-sm font-medium text-foreground">{currency}</h2>
@@ -171,13 +169,6 @@
 						</Button>
 					{/if}
 				</Cluster>
-				{#if gapCount > 0}
-					<Alert.Root variant="warning" size="sm">
-						<Alert.Description>
-							{ctx.t('commission.gaps_banner', { count: gapCount })}
-						</Alert.Description>
-					</Alert.Root>
-				{/if}
 				<Timeline {entries} label={`${currency} · ${ctx.t('commission.timeline')}`} />
 			</Stack>
 		{:else}

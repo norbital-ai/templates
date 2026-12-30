@@ -18,15 +18,15 @@
 		use_record_controller,
 		type FieldEditor,
 		type FieldView,
+		type RecordAction,
 		type RecordView,
 		type Value
 	} from '@norbital-ai/ui';
 	import { Cluster, Grid, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { DateTime, Result } from 'effect';
+	import { DateTime, Effect, Result } from 'effect';
 	import { isIsoDate, isJsonObject, jsonObject } from '../../../service/foundation/+service.js';
 	import { idOf } from '../../../service/reads/io.js';
 	import { paidPeriods } from '../../../lib/ui/payroll/paid_period.svelte.js';
-	import DeleteButton from '../../../lib/ui/person/delete_button.svelte';
 	import { isHr } from '../../../service/hr_access/+service.js';
 	import {
 		breaksOf,
@@ -373,25 +373,40 @@
 
 	// the day's delete as the record's permissions read it: direct, or held for approval
 	const deletion = $derived(liveForm?.capabilities?.delete);
+	const recordActions = $derived.by<readonly RecordAction[]>(() => {
+		if (record === null || (deletion?.allowed !== true && deletion?.proposal !== true)) return [];
+		const target = { id: record.id, revision: record.revision };
+		const question = paid.question([{ day: record.work_date, entity: entityId }]);
+		const label = ctx.t('roster.delete_day');
+		return [
+			{
+				key: 'delete',
+				icon: 'lucide:trash-2',
+				label,
+				group: 'danger',
+				destructive: true,
+				confirm: {
+					title: ctx.t('roster.delete_day_title'),
+					body: [
+						ctx.t('roster.delete_day_body'),
+						...(deletion.proposal === true ? [ctx.t('roster.delete_day_held')] : []),
+						...(question ? [question.body] : [])
+					].join(' '),
+					confirm_label: label,
+					destructive: true
+				},
+				run: () =>
+					ctx.delete.roster_entry([{ target }]).pipe(
+						Effect.tap((outcome) =>
+							Effect.sync(() => {
+								if (outcome.kind === 'committed') history.back();
+							})
+						)
+					)
+			}
+		];
+	});
 </script>
-
-{#snippet deleteAction()}
-	{#if record !== null && (deletion?.allowed === true || deletion?.proposal === true)}
-		{@const question = paid.question([{ day: record.work_date, entity: entityId }])}
-		<DeleteButton
-			{ctx}
-			label={ctx.t('roster.delete_day')}
-			title={ctx.t('roster.delete_day_title')}
-			body={[
-				ctx.t('roster.delete_day_body'),
-				...(deletion.proposal === true ? [ctx.t('roster.delete_day_held')] : []),
-				...(question ? [question.body] : [])
-			].join(' ')}
-			act={() =>
-				ctx.delete.roster_entry([{ target: { id: record.id, revision: record.revision } }])}
-		/>
-	{/if}
-{/snippet}
 
 <!-- the crew member the day is for, to a viewer who may not open their employment -->
 {#snippet crewMember()}
@@ -554,7 +569,7 @@
 	{ctx}
 	of="roster_entry"
 	mode={view.mode}
-	footer_actions={deleteAction}
+	record_actions={recordActions}
 	{...record === null ? { values: view.mode === 'create' ? view.values : {} } : { id: record.id }}
 >
 	{#snippet trailing()}<span

@@ -43,7 +43,21 @@ export const accountsRead = (
 		limit: 10_000
 	}) as const;
 
+/** Current open receivables/payables for dashboard overdue totals without settlement history or joins. */
+export const currentOverdueRead = (direction: Direction, on: PlainDate) =>
+	({
+		name: 'current_open',
+		where: {
+			direction: { eq: direction },
+			kind: { in: ['invoice', 'expense', 'receipt', 'payment'] as const },
+			dated_on: { lte: on },
+			remaining: { ne: '0' }
+		},
+		limit: 10_000
+	}) as const;
+
 type Entry = QueryRow<'account_entries', 'aging'>;
+type CurrentOpenEntry = QueryRow<'account_entries', 'current_open'>;
 
 const money = (value: ScaledDecimal, currency: string) =>
 	cmpDecimal(value, DECIMAL_ZERO) === 0
@@ -362,6 +376,71 @@ export const agedAccounts = (
 		);
 };
 export type AgedAccount = ReturnType<typeof agedAccounts>[number];
+
+/**
+ * Computes currency-grouped overdue totals from lean `current_open` rows on `on`, applying the exact same per-account
+ * credit-note & unapplied-cash netting as `agedAccounts(agedEntries(...))` without requiring relation joins or JSON arrays.
+ */
+export const currentOverdueTotals = (entries: readonly CurrentOpenEntry[], on: PlainDate) => {
+	const rows: Standing[] = entries.flatMap((entry) => {
+		if (entry.kind === 'accrual' || !entry.party) return [];
+		const left = dec(entry.remaining);
+		if (cmpDecimal(left, DECIMAL_ZERO) === 0) return [];
+		const cash = entry.kind === 'receipt' || entry.kind === 'payment';
+		const credit = !cash && cmpDecimal(left, DECIMAL_ZERO) < 0;
+		return [
+			{
+				id: entry.id,
+				code: entry.external_code,
+				kind: entry.kind,
+				reference: '',
+				currency: entry.currency,
+				party: entry.party,
+				party_name: '',
+				related_party: false,
+				ledger: '',
+				ledger_name: '',
+				order: entry.order,
+				order_number: null,
+				owner: null,
+				staff_name: null,
+				dated_on: entry.dated_on,
+				due_on: cash ? null : entry.due_on,
+				settlement: null,
+				delivered_on: null,
+				reverses: entry.reverses,
+				standalone: entry.standalone,
+				offsets: [],
+				balance: cash || credit ? null : money(left, entry.currency),
+				credit: credit ? money(negDecimal(left), entry.currency) : null,
+				unapplied: cash ? money(left, entry.currency) : null
+			}
+		];
+	});
+	const byAccount = new Map<string, Standing[]>();
+	for (const row of rows) {
+		const k = accountKey(row);
+		const list = byAccount.get(k);
+		if (list) list.push(row);
+		else byAccount.set(k, [row]);
+	}
+	const accounts: { readonly currency: string; readonly overdue: string }[] = [];
+	for (const own of byAccount.values()) {
+		const first = own[0];
+		if (!first) continue;
+		const settled = settleAccount(own);
+		let overdueSum: ScaledDecimal = DECIMAL_ZERO;
+		for (const inv of settled) {
+			if (cmpDecimal(inv.left, DECIMAL_ZERO) <= 0) continue;
+			if (daysLate(inv.row.due_on, on) !== null) {
+				overdueSum = addDecimal(overdueSum, inv.left);
+			}
+		}
+		const overdue = money(overdueSum, first.currency);
+		if (overdue !== null) accounts.push({ currency: first.currency, overdue });
+	}
+	return accountTotals(accounts, ['overdue']);
+};
 
 export const accountTotals = <const F extends string>(
 	accounts: readonly ({ readonly currency: string } & Readonly<Record<F, string | null>>)[],

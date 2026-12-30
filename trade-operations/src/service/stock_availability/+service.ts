@@ -65,8 +65,12 @@ export const openLinesRead = {
 	limit: 10_000
 } as const;
 
-export const daysAheadRead = (today: PlainDate) =>
-	({ name: 'days', where: { on_date: { gte: today } }, limit: 10_000 }) as const;
+export const daysAheadRead = (today: PlainDate, products?: readonly Id<'products'>[]) =>
+	({
+		name: 'days',
+		where: { on_date: { gte: today }, ...(products ? { product: { in: products } } : {}) },
+		limit: 10_000
+	}) as const;
 
 export const pastDaysRead = (
 	from: PlainDate,

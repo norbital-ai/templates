@@ -6,6 +6,7 @@
 		type FieldEditor,
 		type FieldView,
 		type FormState,
+		type RecordAction,
 		type RecordView,
 		type Value,
 		Badge,
@@ -146,6 +147,20 @@
 			}
 		);
 	}
+	const recordActions = $derived<readonly RecordAction[]>(
+		canUploadPhoto
+			? [
+					{
+						key: 'upload-photo-evidence',
+						icon: 'lucide:camera',
+						label: t('component.upload_photo_evidence'),
+						run: () => {
+							uploadingPhotos = true;
+						}
+					}
+				]
+			: []
+	);
 </script>
 
 {#snippet conversation()}
@@ -157,14 +172,6 @@
 		<Scroll name={t('component.suspicion_logs')} size="fill" inset>
 			<SuspicionPanel {ctx} job={id} on_open={show} />
 		</Scroll>
-	{/if}
-{/snippet}
-
-{#snippet uploadAction()}
-	{#if canUploadPhoto}
-		<Button variant="outline" onclick={() => (uploadingPhotos = true)}>
-			<Icon name="lucide:camera" class="size-4" />{t('component.upload_photo_evidence')}
-		</Button>
 	{/if}
 {/snippet}
 
@@ -320,7 +327,7 @@
 		of="job_assignments"
 		id={record.id}
 		subtitle={['status', 'dispatched_at']}
-		footer_actions={uploadAction}
+		record_actions={recordActions}
 		{...finding
 			? { icon: 'lucide:shield-alert', badge: t('component.suspicion_open'), hint: finding.reason }
 			: {}}

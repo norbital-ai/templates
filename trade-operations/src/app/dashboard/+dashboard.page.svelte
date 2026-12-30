@@ -19,12 +19,7 @@
 	import { BigDecimal } from 'effect';
 	import { create_toggle_group } from '@norbital-ai/ui/behaviors';
 	import { AppShell, Bound, Inline, Stack } from '@norbital-ai/ui/layout';
-	import {
-		accountTotals,
-		accountsRead,
-		agedAccounts,
-		agedEntries
-	} from '../../service/accounts/+service.js';
+	import { currentOverdueRead, currentOverdueTotals } from '../../service/accounts/+service.js';
 	import { commissionReport, commissionScopes } from '../../lib/commission-report.svelte.js';
 	import { ledgersRead } from '../../integration/kingdee/ledger.js';
 	import CommissionBoard from '../../lib/ui/commission-board.svelte';
@@ -143,17 +138,12 @@
 
 	// Policy-driven link to Analysis aging report: granted when viewer reads accounts + lot costs (Finance/Manager/Admin).
 	const analyses = $derived(Boolean(ctx.catalog?.account_entries && ctx.catalog?.source_lot_costs));
-	// what customers the viewer may see owe past its due date, on the receivables report's own figures
-	const owing = $derived(ages ? ctx.query.account_entries(accountsRead('sales', day.today)) : null);
+	// what customers the viewer may see owe past its due date, using the lean join-free current_open query
+	const owing = $derived(
+		ages ? ctx.query.account_entries(currentOverdueRead('sales', day.today)) : null
+	);
 	const overdue = $derived(
-		owing?.current
-			? accountTotals(
-					agedAccounts(agedEntries(owing.current.rows, day.today)).filter(
-						(account) => account.overdue !== null
-					),
-					['overdue']
-				)
-			: null
+		owing?.current ? currentOverdueTotals(owing.current.rows, day.today) : null
 	);
 	// how many releases stand blocked or bypassed in Kingdee, counted per status in the read
 	const creditReleases = $derived(

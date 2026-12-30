@@ -21,6 +21,7 @@
 		open_record,
 		use_act,
 		type Col,
+		type RecordAction,
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { watch } from '@norbital-ai/ui/behaviors';
@@ -528,26 +529,20 @@
 			}
 		);
 	}
+	const recordActions = $derived<readonly RecordAction[]>(
+		canAuditAgain
+			? [
+					{
+						key: 'audit_again',
+						icon: 'lucide:refresh-cw',
+						label: ctx.t('component.credit_release_audit_again'),
+						disabled: save.pending,
+						run: auditAgain
+					}
+				]
+			: []
+	);
 </script>
-
-{#snippet requestActions()}
-	{@const idleLabel = ctx.t('component.credit_release_submit')}
-	{@const pendingLabel = ctx.t('component.credit_release_submitting')}
-	<Button variant="brand" disabled={save.pending || !canSubmit} onclick={submitRelease}>
-		<span class="inline-flex flex-col items-center">
-			<span>{save.pending ? pendingLabel : idleLabel}</span><span
-				aria-hidden="true"
-				data-reserve={save.pending ? idleLabel : pendingLabel}
-			></span>
-		</span>
-	</Button>
-{/snippet}
-
-{#snippet auditActions()}
-	<Button variant="brand" disabled={save.pending} onclick={auditAgain}>
-		{ctx.t('component.credit_release_audit_again')}
-	</Button>
-{/snippet}
 
 {#snippet billCell({ row }: { row: DeliveryRow })}
 	<Inline align="center" gap="xs">
@@ -639,11 +634,7 @@
 				id: view.record.id,
 				...(!canRequest && !canAuditAgain ? { lock: ctx.t('component.readonly') } : {})
 			}}
-	{...canRequest
-		? { footer_actions: requestActions }
-		: canAuditAgain
-			? { footer_actions: auditActions }
-			: {}}
+	record_actions={recordActions}
 	tabs={view.mode === 'create' || !commercial
 		? []
 		: [
@@ -816,6 +807,24 @@
 									>
 										<Textarea id="credit-release-reason" bind:value={reason} />
 									</FieldControl>
+									{#if canRequest}
+										{@const idleLabel = ctx.t('component.credit_release_submit')}
+										{@const pendingLabel = ctx.t('component.credit_release_submitting')}
+										<Inline justify="end">
+											<Button
+												variant="brand"
+												disabled={save.pending || !canSubmit}
+												onclick={submitRelease}
+											>
+												<span class="inline-flex flex-col items-center">
+													<span>{save.pending ? pendingLabel : idleLabel}</span><span
+														aria-hidden="true"
+														data-reserve={save.pending ? idleLabel : pendingLabel}
+													></span>
+												</span>
+											</Button>
+										</Inline>
+									{/if}
 								</Stack>
 							{/if}
 						{:else}

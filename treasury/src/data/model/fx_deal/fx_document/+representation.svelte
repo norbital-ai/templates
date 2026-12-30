@@ -2,11 +2,10 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
-		Button,
 		Form,
-		Icon,
 		RecordShell,
 		use_act,
+		type RecordAction,
 		type RecordSection,
 		type RecordView
 	} from '@norbital-ai/ui';
@@ -38,21 +37,28 @@
 	const readNotes = $derived(decodeNotes(record?.read_note, t));
 	const act = use_act(ctx);
 	const mayRead = $derived(view.mode !== 'create' && view.capabilities?.update.allowed === true);
+	const recordActions = $derived.by<readonly RecordAction[]>(() => {
+		if (
+			record === null ||
+			!mayRead ||
+			(record.read_status !== 'uploaded' && record.read_status !== 'checked')
+		) {
+			return [];
+		}
+		const doc = record;
+		return [
+			{
+				key: 'read_again',
+				icon: 'lucide:refresh-cw',
+				label: t('app.reading.again'),
+				disabled: act.pending,
+				run: () => {
+					readAgain(ctx, act, { ...doc, model: 'fx_document' });
+				}
+			}
+		];
+	});
 </script>
-
-{#snippet next()}
-	{#if record !== null && mayRead && (record.read_status === 'uploaded' || record.read_status === 'checked')}
-		{@const doc = record}
-		<Button
-			variant="outline"
-			disabled={act.pending}
-			onclick={() => readAgain(ctx, act, { ...doc, model: 'fx_document' })}
-		>
-			<Icon name="lucide:refresh-cw" class="size-4" />
-			{t('app.reading.again')}
-		</Button>
-	{/if}
-{/snippet}
 
 {#if record === null}
 	<RecordShell
@@ -71,7 +77,7 @@
 		id={record.id}
 		subtitle={['kind', 'trade_date', 'read_status']}
 		footer={t(record.read_status === 'checked' ? 'fx.unmatched_hint' : 'fx.document_hint')}
-		footer_actions={next}
+		record_actions={recordActions}
 	>
 		{#snippet children(shown)}
 			{#if shown.mode !== 'create'}

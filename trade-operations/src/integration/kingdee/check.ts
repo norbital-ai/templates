@@ -203,8 +203,15 @@ const setUp: { readonly [F in Feed]?: (configuration: unknown) => boolean } = {
 
 const isVersioned = (table: Table): table is keyof typeof versioned => table in versioned;
 const stampOf = (table: Table) => {
+	// Include SUM(BINARY_CHECKSUM(versionCol)) on versioned tables so out-of-order commits of older rowversions are
+	// still caught on the next tick per table without needing to blast all 23 feeds whenever an unrelated SQL Server
+	// transaction is open (`MIN_ACTIVE_ROWVERSION() <= @@DBTS`).
 	const parts = isVersioned(table)
-		? ['COUNT_BIG(*)', `CONVERT(varchar(16),CONVERT(binary(8),MAX(${versioned[table]})),2)`]
+		? [
+				'COUNT_BIG(*)',
+				`CONVERT(varchar(16),CONVERT(binary(8),MAX(${versioned[table]})),2)`,
+				`COALESCE(SUM(CAST(BINARY_CHECKSUM(${versioned[table]}) AS bigint)),0)`
+			]
 		: [
 				'COUNT_BIG(*)',
 				'SUM(CAST(BINARY_CHECKSUM(*) AS bigint))',
@@ -251,12 +258,10 @@ export const checkKingdee = Effect.fnUntraced(function* (
 		Effect.mapError((cause) => new SourceRowInvalid({ column: '$check', reason: String(cause) }))
 	);
 	const stamps = new Map(seen.tables.map(({ name, stamp }) => [name, stamp]));
-	return seen.settled === 1
-		? Object.fromEntries(
-				feeds.map((feed) => [
-					feed,
-					[seen.account, ctx.today, ...reads[feed].map((table) => stamps.get(table))].join('|')
-				])
-			)
-		: {};
+	return Object.fromEntries(
+		feeds.map((feed) => [
+			feed,
+			[seen.account, ctx.today, ...reads[feed].map((table) => stamps.get(table))].join('|')
+		])
+	);
 });

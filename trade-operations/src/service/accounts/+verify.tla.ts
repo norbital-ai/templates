@@ -9,6 +9,8 @@ import {
 	agedAccounts,
 	agedEntries,
 	agingBucket,
+	currentOverdueRead,
+	currentOverdueTotals,
 	lateness,
 	openInvoices
 } from './+service.ts';
@@ -155,7 +157,35 @@ export function agingSettlementAndTotalsSound() {
 	const expectedOwed = cashAmt === '40' ? '60.00' : '100.00';
 	const lateConcern = lateness(dueCase === 'late_100' ? 106 : dueCase === 'late_45' ? 45 : 15);
 	if (dueCase === 'late_100' && lateConcern[0]?.kind !== 'overdue') return false;
+	const fastRead = currentOverdueRead('sales', ON);
+	if (fastRead.name !== 'current_open' || fastRead.where.dated_on.lte !== ON) return false;
+	const fastRows: QueryRow<'account_entries', 'current_open'>[] = entries
+		.filter((e) => e.kind !== 'accrual')
+		.map((e) => ({
+			id: e.id,
+			revision: e.revision,
+			external_code: e.external_code,
+			kind: e.kind,
+			party: e.party?.id ?? null,
+			order: null,
+			dated_on: e.dated_on,
+			due_on: e.due_on,
+			currency: e.currency,
+			remaining: e.remaining,
+			reverses: e.reverses,
+			standalone: e.standalone
+		}));
+	const fastOverdue = currentOverdueTotals(fastRows, ON);
+	const fullOverdue = accountTotals(
+		accounts.filter((a) => a.overdue !== null),
+		['overdue']
+	);
+	const overdueParity =
+		fastOverdue.length === fullOverdue.length &&
+		(fastOverdue.length === 0 ||
+			fastOverdue[0]?.figures[0]?.value === fullOverdue[0]?.figures[0]?.value);
 	return (
+		overdueParity &&
 		open.length === 1 &&
 		accounts.length === 1 &&
 		accounts[0]?.owed === expectedOwed &&

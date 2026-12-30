@@ -8,12 +8,13 @@
 		value_object,
 		type FormProps,
 		type InsertOf,
+		type RecordAction,
 		type RecordView
 	} from '@norbital-ai/ui';
+	import { Effect } from 'effect';
 	import { paidPeriods } from '../../../../lib/ui/payroll/paid_period.svelte.js';
 	import { ALWAYS } from '../../../../service/dated/+service.js';
 	import { memberFrom } from '../service/person.js';
-	import DeleteButton from '../../../../lib/ui/person/delete_button.svelte';
 
 	let { view, ctx }: { view: RecordView<'dependant'>; ctx: PageContext } = $props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
@@ -33,21 +34,42 @@
 			ALWAYS,
 			today
 		);
+	const deletion = $derived(view.mode === 'create' ? undefined : view.capabilities?.delete);
+	const recordActions = $derived.by<readonly RecordAction[]>(() => {
+		if (record === null || (deletion?.allowed !== true && deletion?.proposal !== true)) return [];
+		const target = { id: record.id, revision: record.revision };
+		const label = ctx.t('person.delete_dependant');
+		return [
+			{
+				key: 'delete',
+				icon: 'lucide:trash-2',
+				label,
+				group: 'danger',
+				destructive: true,
+				confirm: {
+					title: ctx.t('person.delete_dependant_title'),
+					body: ctx.t('person.delete_dependant_body'),
+					confirm_label: label,
+					destructive: true
+				},
+				run: () =>
+					ctx.delete.dependant([{ target }]).pipe(
+						Effect.tap((outcome) =>
+							Effect.sync(() => {
+								if (outcome.kind === 'committed') history.back();
+							})
+						)
+					)
+			}
+		];
+	});
 </script>
-
-{#snippet actions()}{#if record !== null}<DeleteButton
-			{ctx}
-			label={ctx.t('person.delete_dependant')}
-			title={ctx.t('person.delete_dependant_title')}
-			body={ctx.t('person.delete_dependant_body')}
-			act={() => ctx.delete.dependant([{ target: { id: record.id, revision: record.revision } }])}
-		/>{/if}{/snippet}
 
 <RecordShell
 	{ctx}
 	of="dependant"
 	mode={view.mode}
-	footer_actions={actions}
+	record_actions={recordActions}
 	{...record === null ? { values: given } : { id: record.id }}
 >
 	<Form

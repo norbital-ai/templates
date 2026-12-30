@@ -2,12 +2,12 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
-		Button,
 		Form,
 		Icon,
 		RecordShell,
 		label,
 		use_act,
+		type RecordAction,
 		type RecordSection,
 		type RecordView
 	} from '@norbital-ai/ui';
@@ -84,6 +84,27 @@
 	const runWhere = $derived(subject === null ? {} : { input: { eq: { advice: [subject] } } });
 	const act = use_act(ctx);
 	const mayRead = $derived(view.mode !== 'create' && view.capabilities?.update.allowed === true);
+	const recordActions = $derived.by<readonly RecordAction[]>(() => {
+		if (
+			record === null ||
+			!mayRead ||
+			(record.read_status !== 'uploaded' && record.read_status !== 'checked')
+		) {
+			return [];
+		}
+		const doc = record;
+		return [
+			{
+				key: 'read_again',
+				icon: 'lucide:refresh-cw',
+				label: t('app.reading.again'),
+				disabled: act.pending,
+				run: () => {
+					readAgain(ctx, act, { ...doc, model: 'bank_document' });
+				}
+			}
+		];
+	});
 </script>
 
 {#snippet arithmetic()}
@@ -115,20 +136,6 @@
 	</Stack>
 {/snippet}
 
-{#snippet next()}
-	{#if record !== null && mayRead && (record.read_status === 'uploaded' || record.read_status === 'checked')}
-		{@const doc = record}
-		<Button
-			variant="outline"
-			disabled={act.pending}
-			onclick={() => readAgain(ctx, act, { ...doc, model: 'bank_document' })}
-		>
-			<Icon name="lucide:refresh-cw" class="size-4" />
-			{t('app.reading.again')}
-		</Button>
-	{/if}
-{/snippet}
-
 {#if record === null}
 	<RecordShell
 		{ctx}
@@ -152,7 +159,7 @@
 					? 'app.advices.link_hint'
 					: 'app.advices.review_hint'
 		)}
-		footer_actions={next}
+		record_actions={recordActions}
 		{...admin
 			? { runs: [{ ctx, automation: 'bank_document_read', limit: 20, where: runWhere }] }
 			: {}}

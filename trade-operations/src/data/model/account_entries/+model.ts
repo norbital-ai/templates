@@ -86,6 +86,21 @@ export default model('account_entries', {
 			settlement: { fields: ['name'] },
 			order: { fields: ['number', 'owner', 'owner_name'] }
 		},
+		// current open receivables/payables without settlement history or joins (for dashboard overdue KPI)
+		current_open: {
+			fields: [
+				'external_code',
+				'kind',
+				'party',
+				'order',
+				'dated_on',
+				'due_on',
+				'currency',
+				'remaining',
+				'reverses',
+				'standalone'
+			]
+		},
 		// what the trade report adds up: what is unpaid of a period's orders
 		unpaid: {
 			fields: ['direction', 'kind', 'currency', 'remaining'],

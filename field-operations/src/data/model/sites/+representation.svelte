@@ -1,11 +1,9 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
-		Button,
 		EmptyState,
 		Field,
 		Form,
-		Icon,
 		RecordShell,
 		Table,
 		Timeline,
@@ -13,6 +11,7 @@
 		format,
 		open_record,
 		use_act,
+		type RecordAction,
 		type RecordView,
 		type TimelineEntry
 	} from '@norbital-ai/ui';
@@ -79,19 +78,20 @@
 			};
 		})
 	);
+	const recordActions = $derived<readonly RecordAction[]>(
+		record !== null && canHandover
+			? [
+					{
+						key: 'site-handover',
+						icon: 'lucide:key-round',
+						label: t('app.field_ops_controller.site_handover'),
+						disabled: handoverAct.pending,
+						run: () => handoverAct.run(ctx.run('site_handover', { ids: [record.id] }))
+					}
+				]
+			: []
+	);
 </script>
-
-{#snippet handoverAction()}
-	{#if record !== null && canHandover}
-		<Button
-			variant="outline"
-			disabled={handoverAct.pending}
-			onclick={() => handoverAct.run(ctx.run('site_handover', { ids: [record.id] }))}
-		>
-			<Icon name="lucide:key-round" class="size-4" />{t('app.field_ops_controller.site_handover')}
-		</Button>
-	{/if}
-{/snippet}
 
 {#snippet upcoming()}
 	{#if record}<Table
@@ -147,7 +147,7 @@
 		of="sites"
 		id={record.id}
 		subtitle={['client_name', 'house_type']}
-		footer_actions={handoverAction}
+		record_actions={recordActions}
 		runs={canHandover
 			? [
 					{

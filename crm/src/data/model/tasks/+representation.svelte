@@ -2,21 +2,19 @@
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
-		Button,
 		Field,
 		Form,
 		Picker,
 		RecordShell,
 		Section,
-		use_act,
 		type FieldEditor,
+		type RecordAction,
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { Column, Grid } from '@norbital-ai/ui/layout';
 
 	let { view, ctx }: { view: RecordView<'tasks'>; ctx: PageContext } = $props();
 	const t = ctx.t;
-	const act = use_act(ctx);
 	const record = $derived(view.mode === 'create' ? null : view.record);
 	const scopedCompany = $derived(view.mode === 'create' ? (view.values.company ?? null) : null);
 	let pickedCompany = $state<Id<'companies'> | null>(null);
@@ -34,10 +32,23 @@
 			: []
 	);
 	const transitions = [
-		['done', 'tasks.complete'],
-		['open', 'tasks.reopen'],
-		['cancelled', 'tasks.cancel']
+		['done', 'tasks.complete', 'lucide:circle-check'],
+		['open', 'tasks.reopen', 'lucide:rotate-ccw'],
+		['cancelled', 'tasks.cancel', 'lucide:ban']
 	] as const;
+	const recordActions = $derived<readonly RecordAction[]>(
+		record === null
+			? []
+			: transitions
+					.filter(([status]) => moves.includes(status))
+					.map(([status, label, icon]) => ({
+						key: status,
+						icon,
+						label: t(label),
+						...(status === 'cancelled' ? { group: 'danger' as const, destructive: true } : {}),
+						run: () => ctx.update.tasks([{ target: record, set: { status } }])
+					}))
+	);
 
 	const baseFields = [
 		'subject',
@@ -64,20 +75,6 @@
 		...createContextFields
 	] as const);
 </script>
-
-{#snippet actions()}
-	{#each transitions.filter(([status]) => moves.includes(status)) as [status, label] (status)}
-		<Button
-			variant="outline"
-			disabled={act.pending}
-			onclick={() => {
-				if (record !== null) act.run(ctx.update.tasks([{ target: record, set: { status } }]));
-			}}
-		>
-			{t(label)}
-		</Button>
-	{/each}
-{/snippet}
 
 {#snippet scopedProject(field: FieldEditor)}
 	<Picker
@@ -208,6 +205,6 @@
 	{...view.mode === 'create'
 		? { mode: 'create' as const, values: view.values, fields: [...createFields] }
 		: { id: view.record.id, fields: [...updateFields] }}
-	footer_actions={actions}
+	record_actions={recordActions}
 	children={body}
 />

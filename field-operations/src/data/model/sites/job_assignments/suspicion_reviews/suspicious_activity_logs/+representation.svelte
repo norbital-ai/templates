@@ -1,8 +1,8 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
+		type RecordAction,
 		type RecordView,
-		Button,
 		Field,
 		Form,
 		RecordShell,
@@ -37,15 +37,22 @@
 	let resolving = $state(false);
 	let opened = $state<{ name: string; url: string } | null>(null);
 	const show = (photo: { name: string; url: string }) => (opened = photo);
-</script>
 
-{#snippet resolve()}
-	{#if isOpen}
-		<Button variant="outline" onclick={() => (resolving = true)}>
-			{t('component.suspicion_resolve')}
-		</Button>
-	{/if}
-{/snippet}
+	const recordActions = $derived<readonly RecordAction[]>(
+		isOpen
+			? [
+					{
+						key: 'resolve',
+						icon: 'lucide:circle-check',
+						label: t('component.suspicion_resolve'),
+						run: () => {
+							resolving = true;
+						}
+					}
+				]
+			: []
+	);
+</script>
 
 {#snippet evidenceTab()}
 	{#if record}
@@ -89,7 +96,7 @@
 		of="suspicious_activity_logs"
 		id={record.id}
 		subtitle={isOpen ? t('component.suspicion_open') : t('component.suspicion_resolved')}
-		footer_actions={resolve}
+		record_actions={recordActions}
 		tabs={[
 			{ name: 'evidence', title: t('component.evidence_facts'), body: evidenceTab },
 			{ name: 'conversation', title: t('component.conversation'), body: conversationTab }

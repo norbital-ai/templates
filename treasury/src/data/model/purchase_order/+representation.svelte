@@ -3,13 +3,13 @@
 	import {
 		Alert,
 		Badge,
-		Button,
 		ChildGrid,
 		Form,
 		RecordShell,
 		Table,
+		automation_outcome,
 		open_record,
-		use_act,
+		type RecordAction,
 		type RecordSection,
 		type RecordView
 	} from '@norbital-ai/ui';
@@ -97,10 +97,18 @@
 			!po.no_financing &&
 			po.financings.every((f) => f.drawdown?.status === 'cancelled')
 	);
-	const act = use_act(ctx);
-	const earmark = () => {
-		if (record !== null) act.run(ctx.run('drawdown_earmark_po', { po: record.id }));
-	};
+	const recordActions = $derived.by<readonly RecordAction[]>(() => {
+		if (!mayEarmark || !uncovered || record === null) return [];
+		const poId = record.id;
+		return [
+			{
+				key: 'earmark',
+				icon: 'lucide:hand-coins',
+				label: t('app.orders.earmark'),
+				run: () => automation_outcome(ctx.run('drawdown_earmark_po', { po: poId }))
+			}
+		];
+	});
 	const financings = $derived(
 		(po?.financings ?? []).map((f) => ({
 			drawdown_id: f.drawdown?.id ?? null,
@@ -129,14 +137,6 @@
 		<Badge variant={value === 'active' ? 'success' : value === 'cancelled' ? 'default' : 'outline'}>
 			{t(`models.drawdown.fields.status.${value}`)}
 		</Badge>
-	{/if}
-{/snippet}
-
-{#snippet next()}
-	{#if mayEarmark && uncovered}
-		<Button variant="brand" disabled={act.pending} onclick={earmark}>
-			{t('app.orders.earmark')}
-		</Button>
 	{/if}
 {/snippet}
 
@@ -236,7 +236,7 @@
 		of="purchase_order"
 		id={record.id}
 		subtitle={['supplier', 'payment_date']}
-		footer_actions={next}
+		record_actions={recordActions}
 		tabs={[
 			{
 				name: 'invoices',

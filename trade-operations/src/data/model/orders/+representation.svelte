@@ -17,7 +17,7 @@
 		type OrderTrade
 	} from '../../../service/order_trade/+service.js';
 	import {
-		confirm_action,
+		Alert,
 		Field,
 		FieldControl,
 		Form,
@@ -46,6 +46,7 @@
 		type FormState,
 		type InsertOf,
 		type Kind,
+		type RecordAction,
 		type RecordTab,
 		type RecordView,
 		type Row
@@ -933,8 +934,15 @@
 	const showCreateStock = $derived(
 		view.mode === 'create' && direction === 'sales' && Boolean(ctx.catalog?.stock_snapshots)
 	);
+	const openLineProductIds = $derived(
+		[...new Set(openLines.map((line) => line.product))].toSorted()
+	);
 	const reservationStockRead = $derived(
-		showLineReservations || showCreateStock ? stockReadFor(ctx) : null
+		showCreateStock
+			? stockReadFor(ctx)
+			: showLineReservations && openLineProductIds.length > 0
+				? stockReadFor(ctx, openLineProductIds)
+				: null
 	);
 	const reservationProjected = $derived.by(() => {
 		if (!showLineReservations || !reservationStockRead?.current || !id) return null;
@@ -1075,26 +1083,102 @@
 				]
 			: []
 	);
-	function runKingdeeStatus(action: 'void' | 'close') {
-		if (!id || view.mode === 'create' || archived || ledger?.state !== 'connected' || disabled)
-			return;
-		const start = ctx.run('kingdee_order_status', { order: id, action });
-
-		fork(
-			confirm_action({
-				title: ctx.t(`component.kingdee_${action}_confirm`, { number: view.record.number }),
-				confirm_label: ctx.t(`component.kingdee_${action}`),
-				cancel_label: ctx.t('component.cancel'),
-				destructive: true
-			}).pipe(
-				Effect.tap((confirmed) =>
-					Effect.sync(() => {
-						if (confirmed) save.run(start);
-					})
-				)
-			)
-		);
-	}
+	const recordActions = $derived.by<readonly RecordAction[]>(() => {
+		if (view.mode === 'create') return [];
+		const list: RecordAction[] = [];
+		const rec = view.record;
+		if (
+			draft &&
+			commercial &&
+			!managerViewingOtherSo &&
+			Boolean(ctx.catalog?.orders?.update) &&
+			!rec.$approval
+		) {
+			const activeForm = recordController?.current ?? null;
+			const mapping = orderMapping(
+				setup,
+				rec.direction,
+				rec.currency,
+				settlement?.active ? settlement.code : ''
+			);
+			const blocked = archived
+				? ctx.t('component.order_archived')
+				: activeForm?.dirty
+					? ctx.t('component.sync_save_first')
+					: rec.$approval || linesPending
+						? ctx.t('component.sync_pending_approval')
+						: !rec.line_count
+							? ctx.t('errors.lines_required')
+							: !rec.payment_terms
+								? ctx.t('errors.payment_terms')
+								: !ledgerLoaded
+									? ''
+									: (disconnected ??
+										(mapping.kind === 'incomplete'
+											? ctx.t(orderSetupMessage(mapping.field))
+											: null));
+			list.push({
+				key: 'sync_kingdee',
+				icon: 'lucide:link',
+				label: ctx.t('component.sync_kingdee'),
+				group: 'actions',
+				disabled: blocked !== null ? blocked || true : disabled || Boolean(activeForm?.pending),
+				run: syncOrder
+			});
+		}
+		if (commercial && Boolean(ctx.catalog?.document_templates) && (rec.line_count ?? 0) > 0) {
+			if (rec.direction === 'sales') {
+				list.push({
+					key: 'preview_quotation',
+					icon: 'lucide:file-text',
+					label: ctx.t('component.preview_quotation'),
+					group: 'documents',
+					disabled,
+					run: () => {
+						documentPreview = 'quotation';
+					}
+				});
+			}
+			list.push({
+				key: 'preview_contract',
+				icon: 'lucide:file-down',
+				label: ctx.t('component.preview_contract'),
+				group: 'documents',
+				disabled,
+				run: () => {
+					documentPreview = 'contract';
+				}
+			});
+		}
+		if (canManageKingdeeStatus && rec.kingdee) {
+			const ends = (['void', 'close'] as const).find((move) => orderAllows(rec, move));
+			if (ends) {
+				const unavailable =
+					ledger?.state !== 'connected'
+						? ctx.t(!ledgerLoaded ? 'dashboard.loading' : 'component.kingdee_status_unavailable')
+						: null;
+				list.push({
+					key: `kingdee_${ends}`,
+					icon: ends === 'void' ? 'lucide:ban' : 'lucide:archive',
+					label: ctx.t(`component.kingdee_${ends}`),
+					group: 'danger',
+					destructive: ends === 'void',
+					disabled: unavailable ?? disabled,
+					confirm: {
+						title: ctx.t(`component.kingdee_${ends}_confirm`, { number: rec.number }),
+						confirm_label: ctx.t(`component.kingdee_${ends}`),
+						cancel_label: ctx.t('component.cancel'),
+						destructive: true
+					},
+					run: () => {
+						if (!id || archived || ledger?.state !== 'connected' || disabled) return;
+						save.run(ctx.run('kingdee_order_status', { order: id, action: ends }));
+					}
+				});
+			}
+		}
+		return list;
+	});
 </script>
 
 {#snippet salesOwner(form: FormState, field: FieldEditor)}
@@ -1253,78 +1337,6 @@
 			: null}
 		releases={orderReleases}
 	/>
-{/snippet}
-{#snippet syncFooter()}
-	{#if view.mode !== 'create' && view.record.kingdee?.owner_verified === false && view.record.kingdee.status !== 'void'}
-		<p class="text-meta break-words">
-			{ctx.t('component.kingdee_owner_review_detail', {
-				employee: view.record.kingdee.employee_id ?? '—'
-			})}
-		</p>
-	{/if}
-	{#if canManageKingdeeStatus && view.mode !== 'create' && view.record.kingdee}
-		{@const ends = (['void', 'close'] as const).find((move) => orderAllows(view.record, move))}
-		{#if ends && ledger?.state !== 'connected'}
-			<span class="text-meta whitespace-normal" role="status">
-				{ctx.t(!ledgerLoaded ? 'dashboard.loading' : 'component.kingdee_status_unavailable')}
-			</span>
-		{:else if ends}
-			<Button
-				variant={ends === 'void' ? 'ghost' : 'outline'}
-				{disabled}
-				onclick={() => runKingdeeStatus(ends)}
-			>
-				{ctx.t(`component.kingdee_${ends}`)}
-			</Button>
-		{/if}
-	{/if}
-	{#if view.mode !== 'create' && commercial && Boolean(ctx.catalog?.document_templates) && (view.record.line_count ?? 0) > 0}
-		{#if view.record.direction === 'sales'}
-			<Button variant="outline" {disabled} onclick={() => (documentPreview = 'quotation')}>
-				<Icon name="lucide:file-text" class="size-3.5" />
-				{ctx.t('component.preview_quotation')}
-			</Button>
-		{/if}
-		<Button variant="outline" {disabled} onclick={() => (documentPreview = 'contract')}>
-			<Icon name="lucide:file-down" class="size-3.5" />
-			{ctx.t('component.preview_contract')}
-		</Button>
-	{/if}
-	{#if view.mode !== 'create' && draft && commercial && !managerViewingOtherSo && Boolean(ctx.catalog?.orders?.update)}
-		{@const activeForm = recordController?.current ?? null}
-		{@const mapping = orderMapping(
-			setup,
-			view.record.direction,
-			view.record.currency,
-			settlement?.active ? settlement.code : ''
-		)}
-		{@const blocked = archived
-			? ctx.t('component.order_archived')
-			: activeForm?.dirty
-				? ctx.t('component.sync_save_first')
-				: view.record.$approval || linesPending
-					? ctx.t('component.sync_pending_approval')
-					: !view.record.line_count
-						? ctx.t('errors.lines_required')
-						: !view.record.payment_terms
-							? ctx.t('errors.payment_terms')
-							: !ledgerLoaded
-								? ''
-								: (disconnected ??
-									(mapping.kind === 'incomplete' ? ctx.t(orderSetupMessage(mapping.field)) : null))}
-		<!-- before the button, which stands at the right: a reason that comes or goes never moves it -->
-		{#if blocked}
-			<span class="text-meta whitespace-normal" role="status">{blocked}</span>
-		{/if}
-		{#if !view.record.$approval}
-			<Button
-				disabled={disabled || blocked !== null || Boolean(activeForm?.pending)}
-				onclick={syncOrder}
-			>
-				{ctx.t('component.sync_kingdee')}
-			</Button>
-		{/if}
-	{/if}
 {/snippet}
 {#snippet lineFigure(form: FormState, book: LineBook, row: Row, show: LineFigure)}
 	{#if show === 'posted' || show === 'open'}
@@ -1776,7 +1788,7 @@
 		{...newTitle === null ? {} : { title: newTitle, eyebrow: false }}
 		{...view.mode === 'create' ? { values: creationValues } : { id: view.record.id }}
 		trailing={stateBadges}
-		footer_actions={syncFooter}
+		record_actions={recordActions}
 		{...kingdee ? { footer: connectionBadge } : {}}
 		on_done={(o) => {
 			// a new order returns its sheet to the type choice and mints a fresh id for the next order
@@ -1894,6 +1906,15 @@
 				{#snippet order()}
 					{@const fixedDirection =
 						view.mode !== 'create' || (view.values.direction ?? preset.direction) != null}
+					{#if view.mode !== 'create' && view.record.kingdee?.owner_verified === false && view.record.kingdee.status !== 'void'}
+						<Alert.Root variant="warning" size="sm">
+							<Alert.Description>
+								{ctx.t('component.kingdee_owner_review_detail', {
+									employee: view.record.kingdee.employee_id ?? '—'
+								})}
+							</Alert.Description>
+						</Alert.Root>
+					{/if}
 					<Section first name="order" icon="lucide:file-text" title={ctx.t('section.details')}>
 						<!-- every field takes one equal column; only long text takes a row of its own, remarks last -->
 						<Grid gap="md" minimum="compact">

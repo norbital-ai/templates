@@ -19,7 +19,7 @@
 		"verify": "fuselage templates verify"
 	},
 	"devDependencies": {
-		"@norbital-ai/fuselage-cli": "0.0.152",
+		"@norbital-ai/fuselage-cli": "0.0.153",
 		"svelte": "^5.59.2"
 	},
 	"overrides": {

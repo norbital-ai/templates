@@ -9,14 +9,13 @@
 		Section,
 		create_values,
 		open_record,
-		use_act,
 		type InsertOf,
 		type Kind,
+		type RecordAction,
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { Cluster, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { idOf, idsOf } from '../../../service/reads/io.js';
-	import { asked } from '../../../lib/ui/asked.js';
 	import { pageLaws } from '../../../lib/ui/law.svelte.js';
 	import ScopedPersonField from '../../../lib/ui/person/scoped_person_field.svelte';
 	import { isHr } from '../../../service/hr_access/+service.js';
@@ -127,7 +126,6 @@
 			: null
 	);
 	const form = $derived(isHr(ctx) ? formOf(matchedEffect) : null);
-	const done = use_act(ctx);
 	const finishable = $derived(
 		view.mode !== 'create' &&
 			view.record.state === 'OPEN' &&
@@ -136,32 +134,36 @@
 				...(view.capabilities?.proposal_moves['state'] ?? [])
 			].includes('FULFILLED')
 	);
-	const finish = () =>
-		asked(
+	const recordActions = $derived.by<readonly RecordAction[]>(() => {
+		if (!finishable || record === null) return [];
+		const target = { id: record.id, revision: record.revision };
+		const label = ctx.t('obligation.done');
+		return [
 			{
-				title: ctx.t('obligation.done_confirm'),
-				body: ctx.t('obligation.done_final'),
-				confirm_label: ctx.t('obligation.done')
-			},
-			() => {
-				if (record === null) return;
-				const target = { id: record.id, revision: record.revision };
-				done.run(ctx.update.obligation([{ target, set: { state: 'FULFILLED' } }]));
+				key: 'mark-done',
+				icon: 'lucide:check',
+				label,
+				confirm: {
+					title: ctx.t('obligation.done_confirm'),
+					body: ctx.t('obligation.done_final'),
+					confirm_label: label
+				},
+				run: () => {
+					if (record === null || record.id !== target.id) return;
+					return ctx.update.obligation([{ target, set: { state: 'FULFILLED' } }]);
+				}
 			}
-		);
+		];
+	});
 	const REFERENCES_KIND: Kind = { kind: 'custom', of: 'references' };
 </script>
-
-{#snippet doneButton()}{#if finishable}<Button disabled={done.pending} onclick={finish}>
-			{ctx.t('obligation.done')}
-		</Button>{/if}{/snippet}
 
 <RecordShell
 	{ctx}
 	of="obligation"
 	mode={view.mode}
 	{...record === null ? { values: given } : { id: record.id }}
-	footer_actions={doneButton}
+	record_actions={recordActions}
 >
 	<Form
 		{ctx}
