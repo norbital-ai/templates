@@ -1976,13 +1976,16 @@ export default messages({
 	'reports.salecontract.shipped': '已发数量',
 	'reports.salecontract.open_qty': '未发数量',
 	'reports.salecontract.margin_pct': '毛利率（%）',
-	'reports.workbook.button': '导出 EPG 报表',
-	'reports.workbook.title': '导出 EPG 跨部门分析报表（.xlsx）',
-	'reports.workbook.description': '基于已同步的金蝶与工作区数据生成双工作表 Excel 报表。',
-	'reports.workbook.sheets_hint':
-		'包含 salecontract（合同至出库毛利）与 payment（开票至回款、资金利息、关税、进项增值税、净毛利与提成）两张工作表。',
-	'reports.workbook.download': '下载 .xlsx',
-	'reports.workbook.exporting': '正在生成报表…',
+	'reports.settlement.title': '合同结算',
+	'reports.settlement.view.salecontract': '销售合同明细',
+	'reports.settlement.view.payment': '开票回款与毛利',
+	'reports.settlement.total_sales': '合同总额',
+	'reports.settlement.about.salecontract':
+		'基于已同步订单、关联采购单、进口税费与出库成本汇总的销售合同毛利视图。',
+	'reports.settlement.about.payment':
+		'基于已同步销售发票、红字发票、回款核销、资金利息、进口税费与提成汇总的开票结算视图。',
+	'reports.settlement.empty.salecontract': '该期间暂无销售合同。',
+	'reports.settlement.empty.payment': '该期间暂无销售发票。',
 	'reports.logistics.empty': '该期间暂无出入库单据。',
 	'reports.logistics.deliveries_issued': '已审核',
 	'reports.logistics.deliveries_draft': '草稿',

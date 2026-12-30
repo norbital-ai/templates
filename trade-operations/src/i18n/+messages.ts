@@ -2041,14 +2041,16 @@ export default messages({
 	'reports.salecontract.shipped': 'Shipped qty',
 	'reports.salecontract.open_qty': 'Open qty',
 	'reports.salecontract.margin_pct': 'Gross margin (%)',
-	'reports.workbook.button': 'Export EPG workbook',
-	'reports.workbook.title': 'Export EPG analytical workbook (.xlsx)',
-	'reports.workbook.description':
-		'Download a two-sheet Excel workbook built strictly from synced Kingdee and workspace records.',
-	'reports.workbook.sheets_hint':
-		'Includes salecontract (order-to-delivery deal margin) and payment (invoiced contract-to-cash, interest, customs duty, input VAT, net margin, and commission).',
-	'reports.workbook.download': 'Download .xlsx',
-	'reports.workbook.exporting': 'Building workbook…',
+	'reports.settlement.title': 'Contract settlement',
+	'reports.settlement.view.salecontract': 'Sales contracts',
+	'reports.settlement.view.payment': 'Invoiced settlement',
+	'reports.settlement.total_sales': 'Contract value',
+	'reports.settlement.about.salecontract':
+		'Order-to-delivery sales contract margin joined across synced orders, linked purchase orders, import taxes, and delivery costs.',
+	'reports.settlement.about.payment':
+		'Invoiced sales settlement and net margin joined across synced invoices, credit notes, receipts, financing interest, import taxes, and commission.',
+	'reports.settlement.empty.salecontract': 'No sales contracts in this period.',
+	'reports.settlement.empty.payment': 'No sales invoices in this period.',
 	'reports.logistics.empty': 'No delivery orders in this period.',
 	'reports.logistics.deliveries_issued': 'Issued',
 	'reports.logistics.deliveries_draft': 'Draft',

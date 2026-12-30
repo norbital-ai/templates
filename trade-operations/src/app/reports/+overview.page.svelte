@@ -1,20 +1,20 @@
 <script lang="ts">
-	// Purely analytical reports: Sales, Purchases, Receivables aging, Payables aging, Credit, and Inventory aging,
-	// plus direct 2-sheet XLSX export (`salecontract` + `payment`) in the header actions.
+	// Purely analytical reports: Sales, Purchases, Contract settlement (sales contracts & invoiced settlement
+	// with XLSX export), Receivables aging, Payables aging, Credit, and Inventory aging.
 	// Operational Delivery Plan lives in Warehouse; read-only Deliveries (DO) live under Logistics.
 	import { PlainDate } from '@norbital-ai/fuselage';
 	import { ConnectionBadge, type AppPageContext } from '@norbital-ai/fuselage/page';
 	import { Tabs } from '@norbital-ai/ui';
 	import { watch } from '@norbital-ai/ui/behaviors';
-	import { AppShell, Inline, Stack } from '@norbital-ai/ui/layout';
+	import { AppShell, Stack } from '@norbital-ai/ui/layout';
 	import { periodSteps } from '../../service/period/+service.js';
 	import { tradeBases } from '../../service/trade_reports/+service.js';
 	import TradeReport from './trade-report.svelte';
 	import type { TradePeriod } from '../../lib/reports/trade-period.js';
+	import ContractSettlementReport from './contract-settlement-report.svelte';
 	import AgingReport from './aging-report.svelte';
 	import CreditReport from './credit-report.svelte';
 	import StockAging from './stock-aging.svelte';
-	import EpgWorkbookExport from './epg-workbook-export.svelte';
 
 	let { ctx }: { ctx: AppPageContext<'reports', 'overview'> } = $props();
 	const day = ctx.clock('day');
@@ -29,7 +29,15 @@
 		on: parseOptDate(linked.get('on'))
 	});
 	let as_of = $state<PlainDate>(parseOptDate(linked.get('as_of')) ?? day.today);
-	const tabNames = ['sales', 'purchases', 'aging', 'payables', 'credit', 'stock'] as const;
+	const tabNames = [
+		'sales',
+		'purchases',
+		'settlement',
+		'aging',
+		'payables',
+		'credit',
+		'stock'
+	] as const;
 	let chosenTab = $state<string | null>(linked.get('tab'));
 	const tab = $derived(tabNames.find((name) => name === chosenTab) ?? tabNames[0]);
 	watch([() => tab, () => as_of, () => period], () => {
@@ -60,6 +68,7 @@
 		{period}
 		on_change={(next) => (period = next)}
 	/>{/snippet}
+{#snippet settlement()}<ContractSettlementReport {ctx} />{/snippet}
 {#snippet aging(direction: 'sales' | 'purchasing')}
 	<AgingReport
 		{ctx}
@@ -80,10 +89,7 @@
 	variant="full"
 >
 	{#snippet actions()}
-		<Inline align="center" gap="xs">
-			<EpgWorkbookExport {ctx} />
-			<ConnectionBadge {ctx} of="kingdee" name={ctx.t('component.kingdee')} />
-		</Inline>
+		<ConnectionBadge {ctx} of="kingdee" name={ctx.t('component.kingdee')} />
 	{/snippet}
 	<Stack size="fill" gap="sm">
 		<Tabs
@@ -92,6 +98,7 @@
 			tabs={[
 				{ name: 'sales', title: ctx.t('reports.trade.sales'), body: sales },
 				{ name: 'purchases', title: ctx.t('reports.trade.purchases'), body: purchases },
+				{ name: 'settlement', title: ctx.t('reports.settlement.title'), body: settlement },
 				{ name: 'aging', title: ctx.t('component.ar_aging'), body: receivables },
 				{ name: 'payables', title: ctx.t('component.ap_aging'), body: payables },
 				{ name: 'credit', title: ctx.t('reports.credit.title'), body: credit },
