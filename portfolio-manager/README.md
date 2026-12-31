@@ -4,7 +4,7 @@
 
 Portfolio Manager is a multi-currency investment book with a daily cited research report for family offices, treasury committees, and private finance teams. Securities, cash accounts, and credit facilities live in one book.
 
-Each morning at 08:00 in the workspace time zone, or when an owner clicks **Run report**, the daily agent revalues the book at current quotes and exchange rates, calculates trading signals, researches market and position news, and files one report for the day. Every commentary paragraph links its own sources; uncited sections are left out. Subscribers receive the rendered report PDF in their app inbox and on the configured chat channel.
+Each morning at 08:00 in the workspace time zone, or when an owner clicks **Run report**, the daily agent revalues the book at current quotes and exchange rates, calculates trading signals, researches market and position news, and files one report for the day. Every commentary paragraph links its own sources; uncited sections are left out. Subscribers receive the rendered report PDF in their app inbox and on the channels they have switched on.
 
 [![Watch the Portfolio Manager demo](https://img.youtube.com/vi/E7g99wjaX3c/maxresdefault.jpg)](https://www.youtube.com/watch?v=E7g99wjaX3c)
 
@@ -12,15 +12,15 @@ Each morning at 08:00 in the workspace time zone, or when an owner clicks **Run 
 
 - **One book without spreadsheet reconciliation.** Equities, funds, bonds, structured products, metals, cash, and credit facilities live in `holding`. CSV and XLSX statements import in bulk, deriving cost, market value, base value, and unrealised P&L on save.
 - **Accurate base-currency switching.** Each holding records its statement base currency. Switching the book's base currency revalues both holdings and cost basis in the new currency using live FX rates rather than mixing currencies.
-- **Verifiable daily research.** Every commentary paragraph cites only its own holding's sources, a Sources footer lists every citation, past reports are locked server-side, and owners see structured run warnings for any feed or delivery failure.
+- **Verifiable daily research.** Every commentary paragraph cites only its own holding's sources, a Sources footer lists every citation, past reports are locked server-side, and owners see structured run warnings for any feed failure.
 - **Early warning of unusual volume.** Listed holdings track returns, trend, money flow pressure, momentum, volatility, and volume ratio. Owners receive an alert when volume reaches twice the 20-session average.
-- **Automatic PDF delivery.** Owners and viewers manage subscriptions without forwarding files. The report PDF delivers to the app inbox and to the chosen connected envoy channel on WhatsApp, Telegram, Slack, or Discord.
+- **Automatic PDF delivery.** Owners and viewers manage subscriptions without forwarding files. The report PDF delivers to the app inbox and to the channels each subscriber has switched on.
 
 ## Roles and access
 
 - **Portfolio owners** (`portfolio_manage`) access both apps. They manage holdings and statement imports, configure the singleton settings row, manage subscribers, run `portfolio_agent`, download PDFs, and delete reports. They cannot directly overwrite agent-owned quote/research fields or edit filed reports.
 - **Portfolio viewers** (`portfolio_read`) access the **Portfolio** app to read holdings and reports, download report PDFs, and subscribe or unsubscribe themselves. They read only the book's base currency from settings.
-- **The daily agent** (`portfolio_automation`) reads holdings, settings, subscribers, and envoy bindings, updates only agent-owned quote/signal/research fields on holdings, and creates or updates today's report. Past reports are immutable server-side.
+- **The daily agent** (`portfolio_automation`) reads holdings, settings, and subscribers, updates only agent-owned quote/signal/research fields on holdings, and creates or updates today's report. Past reports are immutable server-side.
 
 ## Apps
 
@@ -35,9 +35,9 @@ Each morning at 08:00 in the workspace time zone, or when an owner clicks **Run 
 
 ### Configuration (owners only)
 
-| Page         | Purpose                                                                                                                                                                                                                      |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Settings** | **Book and report** configures the singleton base currency, delivery channel, benchmarks, and report focus in one Save, showing live delivery status. **Subscribers** lists recipients with active channel handle readiness. |
+| Page         | Purpose                                                                                                                                              |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Settings** | **Book and report** configures the singleton base currency, benchmarks, and report focus in one Save. **Subscribers** lists who receives the report. |
 
 ### Norbius Assistant
 
@@ -49,7 +49,7 @@ Norbius answers book and report questions from recorded figures and cited source
 - **Quotes and exchange rates:** Read keyless public feeds, converting minor currency units (such as GBp) and cross-currency quotes, comparing quote dates against `price_date` in the workspace time zone.
 - **Statement import (`holding.statement`):** Matches rows by ticker, ISIN, or instrument name per currency, preserves blank cells, validates loans and FX rates, and round-trips `risk_rating`.
 - **Research:** Searches Bing, DuckDuckGo, and Mojeek via browser for the market and the six largest positions, reads Google News RSS for remaining lines, and reads stored `holding.sources` URLs.
-- **Delivery:** Sends the PDF to in-app inboxes and to the selected connected envoy channel (or auto-selects when one connected envoy channel exists).
+- **Delivery:** Sends the PDF as a notice to each subscriber: in the app, and on the channels they have switched on.
 - **PDF download (`report_pdf`):** Renders the report record view to PDF with the same authority as subscriber delivery.
 
 ## Scope and boundaries

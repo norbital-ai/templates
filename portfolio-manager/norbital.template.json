@@ -10,12 +10,7 @@
 		"apps": 2,
 		"automations": 2
 	},
-	"capabilities": [
-		"data_modeling",
-		"browser_automation",
-		"channel_integrations",
-		"scheduled_automations"
-	],
+	"capabilities": ["data_modeling", "browser_automation", "scheduled_automations"],
 	"tags": ["Finance", "Portfolio", "Family office"],
 	"name_zh": "投资组合管理",
 	"industry_zh": "金融与财务",

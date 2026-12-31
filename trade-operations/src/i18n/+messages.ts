@@ -1839,7 +1839,7 @@ export default messages({
 		'Stock is read from Kingdee again and again. When the last reading is older than this, stock pages and reservations say that the figures may be out of date.',
 	'settings.reminders.morning': 'Morning alert',
 	'settings.reminders.morning.hint':
-		'Every morning at 08:00 each person gets one notice, in the app and by email, with what concerns them.',
+		'Every morning at 08:00 each person gets one notice with what concerns them.',
 	'settings.reminders.figures': 'Figures and offers',
 	'settings.reminders.on_the_day': 'On the day itself',
 	'settings.reminders.ahead': '{span} ahead',

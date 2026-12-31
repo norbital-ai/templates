@@ -67,8 +67,8 @@ Eight flat top-level sidebar modules organized by functional team:
   customer and supplier balances, and purchase progress, and send linked sales and purchase orders, with their
   later changes, back to the ledger.
 - **Order Notices:** Whatever is done to an order, here or in Kingdee, its salesperson, all managers and the whole
-  logistics team hear of it once it stands, in the app and by email, except who did it and, where it needed an approval,
-  who asked for it and who approved it. The title says what was done and
+  logistics team hear of it once it stands, in the app and on the channels each has switched on, except who did it and,
+  where it needed an approval, who asked for it and who approved it. The title says what was done and
   names the order: its type, logistics person, salesperson, customer and number. Several orders make one notice.
 - **Order Alerts:** Within seconds of an approved order, edit, reservation or Kingdee stock change, the same people hear
   which orders can no longer be fulfilled, or can again. Every morning they hear which orders are due soon without goods

@@ -315,9 +315,9 @@ Effect services (`OrderNoticeService`, `CreditReleaseLinksService`).
 ### Who is told, and how
 
 Every notice about an order goes to the same people: its salesperson, or its buyer, all managers and the whole logistics
-team, in the app and by email, excluding the person who performed the action. Unpaid invoices, and deposits or payments
-not received, go to Finance as well. Old stock, which is about no order, goes to managers, Procurement and Logistics, in
-the app only.
+team, excluding the person who performed the action. Unpaid invoices, and deposits or payments not received, go to
+Finance as well. Old stock, which is about no order, goes to managers, Procurement and Logistics. Every notice lands in
+the app; each person also gets it on the channels switched on in their notification settings.
 
 ```text
  a save, or a read of Kingdee            the projection moved, or it is 08:00
@@ -326,9 +326,9 @@ the app only.
         |                                          |
         +--> immediate notice per write /          one notice a person:
              per credit_releases record            "Orders affected: 3. Please review."
-             in the app + email                    |
+             in the app + own channels             |
                                                    v
-                                               in the app + email
+                                               in the app + own channels
 ```
 
 - **Order and credit-release changes.** `orders`, `order_groups`, `order_lines` and `credit_releases` invoke
@@ -337,8 +337,7 @@ the app only.
   credit-release request/approval/rejection/clearing (strictly one notice per `credit_releases` record).
 - **Alerts** always carry the same title, how many orders are affected, whatever the reason; the reasons and the orders
   are inside.
-- **Approvals** keep Fuselage's own notices: whoever may decide is asked, and who asked hears the decision, in the app
-  and by email.
+- **Approvals** keep Fuselage's own notices: whoever may decide is asked, and who asked hears the decision.
 
 `credit_releases` effects also mirror `credit_release_orders` links via `CreditReleaseLinksService`, and `order_lines`
 effects lower a reservation as its goods ship. Other models declare no post-commit effects; ordinary writes, approvals

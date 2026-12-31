@@ -131,8 +131,6 @@ export default automation({
 						.join(',')}`
 				});
 			if (planned.toAsk.length > 0) {
-				const account = yield* whatsappAccount(ctx);
-				const via = account === null ? undefined : ([account] as const);
 				yield* ctx.notify(
 					planned.toAsk.flatMap((a) =>
 						a.person.user === null
@@ -141,7 +139,6 @@ export default automation({
 									{
 										title: 'notifications.shift_watch.title' as const,
 										to: [{ user: a.person.user }],
-										...(via === undefined ? {} : { via }),
 										description: msg('notifications.shift_watch.description', { number: a.number }),
 										link: { model: 'appointments', id: a.id },
 										once: `ask-${a.id}`
@@ -149,16 +146,17 @@ export default automation({
 								]
 					)
 				);
+				const unlinked = planned.toAsk.filter((a) => a.person.user === null);
+				const account = unlinked.length === 0 ? null : yield* whatsappAccount(ctx);
 				if (account !== null)
-					for (const a of planned.toAsk)
-						if (a.person.user === null)
-							yield* ctx.send(account, {
-								to: whatsapp(a.person.phone),
-								text: formatUnlinkedProviderMessage(
-									{ kind: 'shift_prompt', number: a.number, start: a.slot.start },
-									ctx.tz
-								)
-							});
+					for (const a of unlinked)
+						yield* ctx.send(account, {
+							to: whatsapp(a.person.phone),
+							text: formatUnlinkedProviderMessage(
+								{ kind: 'shift_prompt', number: a.number, start: a.slot.start },
+								ctx.tz
+							)
+						});
 			}
 		}
 

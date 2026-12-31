@@ -4,7 +4,7 @@ How the workspace values a multi-currency book, researches it, and files one cit
 
 ## 1. Closed-system design
 
-A family office holds securities, cash, and credit facilities across currencies and reconciles them against statements and daily market data. Each real-world fact has one owner, and every derived figure is computed by pure services under `src/service/` (`book`, `channel`, `holding`, `market`, `report`, with thin `io.ts` adapters where needed) alongside UI label helpers in `src/lib/portfolio/labels.ts`.
+A family office holds securities, cash, and credit facilities across currencies and reconciles them against statements and daily market data. Each real-world fact has one owner, and every derived figure is computed by pure services under `src/service/` (`book`, `holding`, `market`, `report`, with thin `io.ts` adapters where needed) alongside UI label helpers in `src/lib/portfolio/labels.ts`.
 
 ```mermaid
 flowchart LR
@@ -15,13 +15,13 @@ flowchart LR
   web[Exchange rates, quotes,<br/>search pages, news feed] --> agent
   agent -->|prices, signals, research| holding
   agent -->|one per day| report
-  report -->|printed to PDF| delivery[In-app inbox and<br/>one chat channel]
+  report -->|printed to PDF| delivery[In-app inbox and<br/>each subscriber's channels]
   subscribers[report_subscription] --> delivery
 ```
 
 - **Two apps.** `portfolio` (`dashboard`, `holdings`, `reports`) serves owners and viewers; `configuration` (`settings`) serves owners only.
 - **Two automations.** `portfolio_agent` (`concurrency: { max: 1 }`) prices, researches, files, and delivers; `report_pdf` renders a filed report to PDF.
-- **No custom integrations or custom fields.** Market feeds use keyless public HTTP endpoints, and chat delivery uses workspace-owned chat accounts bound to an active envoy.
+- **No custom integrations or custom fields.** Market feeds use keyless public HTTP endpoints, and the report goes out as a notice: in the app, and on the channels each subscriber has switched on.
 - **One time zone.** `tz` in `src/+workspace.ts` (`Asia/Singapore`) sets the 08:00 cron, the report date, P&L history dates, and quote-vs-statement calendar date checks.
 
 ## 2. Models and invariants
@@ -29,7 +29,6 @@ flowchart LR
 ```mermaid
 erDiagram
   sys_user ||--o| report_subscription : "subscribes"
-  sys_integration |o--o| portfolio_settings : "report_channel"
   holding {
     text instrument "unique with currency"
     enum asset_class "equity, structured, fund, bond, metal, cash, loan, other"
@@ -99,35 +98,33 @@ erDiagram
 
 `src/automation/+portfolio_agent.automation.ts` runs with `concurrency: { max: 1 }` under `portfolio_automation`:
 
-1. Loads holdings (max 200), settings (singleton), subscribers (max 1,000), and active envoy chat bindings.
-2. Resolves outbound delivery through `resolveDeliveryChannel` (`src/service/channel/+service.ts`), requiring both an active envoy binding and a `connected` integration status.
-3. Fetches FX rates, holding quotes (`concurrency: 4`), and benchmark quotes (`concurrency: 4`), accepting quotes whose calendar date in `ctx.tz` is on or after `price_date`.
-4. Values the book, runs browser search on the market and top 6 positions, reads RSS feeds for remaining positions, and reads stored `holding.sources`.
-5. Sends one consolidated `ctx.ai.sys_2.infer` call for all eligible positions (`buildPositionsPrompt`) and validates each position's commentary strictly against `[QUOTE_SOURCE, ...line.pages]` (`buildPositionReportEntry`), preventing cross-holding citation leakage.
-6. Updates holdings: live quotes and signals, dated `pnl_history`, `research_summary` and `research_at` whenever a cited call is produced, and `insights` independently when pages were read.
-7. Sends one `ctx.ai.sys_2.infer` call for the report lead and market paragraph (`buildLeadPrompt`), computes `day_change` only when the prior report shares `base_currency`, and files or updates today's report.
-8. Renders the report PDF via `ctx.convert.record` when `send !== false` and subscribers exist, sends subscriber and manager notices under shared `once: report-<date>`, and alerts managers when `movement === 'surge'`.
+1. Loads holdings (max 200), settings (singleton), and subscribers (max 1,000).
+2. Fetches FX rates, holding quotes (`concurrency: 4`), and benchmark quotes (`concurrency: 4`), accepting quotes whose calendar date in `ctx.tz` is on or after `price_date`.
+3. Values the book, runs browser search on the market and top 6 positions, reads RSS feeds for remaining positions, and reads stored `holding.sources`.
+4. Sends one consolidated `ctx.ai.sys_2.infer` call for all eligible positions (`buildPositionsPrompt`) and validates each position's commentary strictly against `[QUOTE_SOURCE, ...line.pages]` (`buildPositionReportEntry`), preventing cross-holding citation leakage.
+5. Updates holdings: live quotes and signals, dated `pnl_history`, `research_summary` and `research_at` whenever a cited call is produced, and `insights` independently when pages were read.
+6. Sends one `ctx.ai.sys_2.infer` call for the report lead and market paragraph (`buildLeadPrompt`), computes `day_change` only when the prior report shares `base_currency`, and files or updates today's report.
+7. Renders the report PDF via `ctx.convert.record` when `send !== false` and subscribers exist, sends subscriber and manager notices under shared `once: report-<date>`, and alerts managers when `movement === 'surge'`.
 
 ## 6. Access matrix
 
-| Resource or action                                  | `portfolio_manage`                        | `portfolio_read`             | `portfolio_automation`          |
-| --------------------------------------------------- | ----------------------------------------- | ---------------------------- | ------------------------------- |
-| Apps                                                | `portfolio`, `configuration`              | `portfolio`                  | None                            |
-| `portfolio_agent`                                   | Start                                     | None                         | Runs under this policy          |
-| `report_pdf`                                        | Start                                     | Start                        | Runs under this policy          |
-| `holding`                                           | Read, create, update owner fields, delete | Read                         | Read, update agent fields       |
-| `report`                                            | Read, delete                              | Read                         | Read, create, update today only |
-| `portfolio_settings`                                | Read, create (singleton), update, delete  | Read `currency` query only   | Read                            |
-| `report_subscription`                               | Read, create, delete                      | Read, create, delete own row | Read                            |
-| `sys_integration`, `sys_envoy`, `sys_envoy_channel` | Read                                      | None                         | Read                            |
-| `sys_user`                                          | Read                                      | None                         | None                            |
+| Resource or action    | `portfolio_manage`                        | `portfolio_read`             | `portfolio_automation`          |
+| --------------------- | ----------------------------------------- | ---------------------------- | ------------------------------- |
+| Apps                  | `portfolio`, `configuration`              | `portfolio`                  | None                            |
+| `portfolio_agent`     | Start                                     | None                         | Runs under this policy          |
+| `report_pdf`          | Start                                     | Start                        | Runs under this policy          |
+| `holding`             | Read, create, update owner fields, delete | Read                         | Read, update agent fields       |
+| `report`              | Read, delete                              | Read                         | Read, create, update today only |
+| `portfolio_settings`  | Read, create (singleton), update, delete  | Read `currency` query only   | Read                            |
+| `report_subscription` | Read, create, delete                      | Read, create, delete own row | Read                            |
+| `sys_user`            | Read                                      | None                         | None                            |
 
 ## 7. File map
 
 - **Models (`src/data/model/`):** `holding/` (`+model.ts`, `+statement.sync.ts`, `+representation.svelte`), `portfolio_settings/` (`+model.ts`, `+representation.svelte`), `report/` (`+model.ts`, `+representation.svelte`), `report_subscription/` (`+model.ts`).
 - **Automations (`src/automation/`):** `+portfolio_agent.automation.ts`, `+report_pdf.automation.ts`.
 - **Apps (`src/app/`):** `portfolio/` (`+app.ts`, `+dashboard.page.svelte`, `+holdings.page.svelte`, `+reports.page.svelte`), `configuration/` (`+app.ts`, `+settings.page.svelte`).
-- **Pure services & verification (`src/service/<domain>/`):** `book/`, `channel/`, `holding/` (`+ io.ts`), `market/` (`+ io.ts`), `report/` (`+assembly.verify.tla.ts`) (`+service.ts` + colocated `+verify.tla.ts` specs run with manifest laws via `fuselage verify`).
+- **Pure services & verification (`src/service/<domain>/`):** `book/`, `holding/` (`+ io.ts`), `market/` (`+ io.ts`), `report/` (`+assembly.verify.tla.ts`) (`+service.ts` + colocated `+verify.tla.ts` specs run with manifest laws via `fuselage verify`).
 - **UI helpers (`src/lib/portfolio/`):** `labels.ts`.
 - **Policies (`src/access_control/policy/`):** `+portfolio_manage.policy.ts`, `+portfolio_read.policy.ts`, `+portfolio_automation.policy.ts`.
 - **i18n (`src/i18n/`):** `+messages.ts`, `+zh.messages.ts`.

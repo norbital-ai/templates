@@ -693,8 +693,9 @@ the daily reminder digest. The models tell what Kingdee did to an order within h
 (`src/service/order_notices/{+service.ts,io.ts}`).
 
 Whatever is seen, the same people hear of it: the order's salesperson, or its buyer, all managers and the whole logistics
-team, in the app and by email. Each run gives a person one notice of all their orders, "Orders affected: 3. Please
-review.", with the orders under each reason. Only approved orders count; what waits for approval shows in live Impact.
+team, in the app and on the channels each has switched on. Each run gives a person one notice of all their orders,
+"Orders affected: 3. Please review.", with the orders under each reason. Only approved orders count; what waits for
+approval shows in live Impact.
 
 **On a change: can it be fulfilled, yes or no.** Told once when the answer flips, either way, for every order it touches,
 today's and later ones.

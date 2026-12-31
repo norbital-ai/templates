@@ -647,7 +647,7 @@ export default messages({
 	'automations.refresh_job_capture_rules.description':
 		'当项目的消息采集规则变更时重新评估已采集消息。',
 	'automations.remind_follow_ups.description':
-		'按节奏为合格线索安排下次跟进，并在到期前一天、当天及逾期时私信提醒负责人，逾期三天后升级提醒。',
+		'按节奏为合格线索安排下次跟进，并在到期前一天、当天及逾期时提醒负责人，逾期三天后升级提醒。',
 	'automations.replay_calendar_activities.description':
 		'当客户联系人变更后重新匹配已导入的日历日程。',
 	'automations.replay_message_routes.description':

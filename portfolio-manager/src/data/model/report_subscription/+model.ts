@@ -11,7 +11,7 @@ export default model('report_subscription', {
 	queries: {
 		default: {
 			fields: 'all',
-			user: { fields: ['name', 'phone', 'telegram', 'slack', 'discord'] }
+			user: { fields: ['name'] }
 		},
 		row: { fields: 'all' }
 	},

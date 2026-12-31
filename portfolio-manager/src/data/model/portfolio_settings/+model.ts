@@ -13,13 +13,7 @@ export default model('portfolio_settings', {
 			key: 'symbol',
 			fields: { name: { kind: 'text', optional: true }, symbol: { kind: 'text' } }
 		},
-		report_focus: { kind: 'text', optional: true },
-		report_channel: {
-			kind: 'ref',
-			to: 'sys_integration',
-			optional: true,
-			on_delete: 'set_null'
-		}
+		report_focus: { kind: 'text', optional: true }
 	},
 	queries: {
 		default: 'all',

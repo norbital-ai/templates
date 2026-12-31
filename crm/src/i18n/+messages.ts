@@ -590,7 +590,7 @@ export default messages({
 	'automations.refresh_job_capture_rules.description':
 		'Reconsiders captured messages when a job’s capture rules change.',
 	'automations.remind_follow_ups.description':
-		'Plans each qualified lead’s next follow-up on its cadence, and reminds follow-up owners by direct message the day before, on the due day and when overdue, escalating after three days.',
+		'Plans each qualified lead’s next follow-up on its cadence, and reminds follow-up owners the day before, on the due day and when overdue, escalating after three days.',
 	'automations.replay_calendar_activities.description':
 		'Matches already imported calendar appointments after client contacts change.',
 	'automations.replay_message_routes.description':

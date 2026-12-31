@@ -61,7 +61,6 @@ const tellAlerts = Effect.fnUntraced(function* (
 			notices.map(({ user, ...notice }) => ({
 				to: [{ user }],
 				...notice,
-				via: ['email' as const],
 				once: `${ctx.trigger.id}:${kind}:${user}:${Hash.string(JSON.stringify(notice))}`
 			}))
 		);

@@ -1,6 +1,5 @@
 import { automation, PlainDate, type Id, type Instant } from '@norbital-ai/fuselage';
 import { DateTime, Effect } from 'effect';
-import { workspaceChannels } from '../service/conversations/io.js';
 import { leadFollowUps, reminderMail } from '../service/follow_ups/io.js';
 import { reminderFor, reminderStep, type Step } from '../service/follow_ups/+service.js';
 
@@ -9,9 +8,9 @@ const laterInstant = (a: Instant | null, b: Instant | null): Instant | null =>
 
 /**
  * Reminds follow-up owners at 09:00 in their own time zone (workspace zone when unset) the day before, on the due day
- * and when overdue, escalating to whoever raised it after three days — in the inbox and by direct message through the
- * workspace's channels. Also plans a qualified lead's next follow-up on its cadence when it qualifies, an activity is
- * logged against it or its follow-up closes. Closing a follow-up disarms its remaining timers inside the write.
+ * and when overdue, escalating to whoever raised it after three days. Also plans a qualified lead's next follow-up on its
+ * cadence when it qualifies, an activity is logged against it or its follow-up closes. Closing a follow-up disarms its
+ * remaining timers inside the write.
  */
 export default automation({
 	description: 'automations.remind_follow_ups.description',
@@ -127,7 +126,6 @@ export default automation({
 				readonly revision: number;
 				readonly company: { readonly name: string } | null;
 			}[],
-			via: Effect.Success<ReturnType<typeof workspaceChannels>>,
 			stepFor: (row: {
 				readonly due_on: PlainDate;
 				readonly reminder: 'none' | Step;
@@ -151,7 +149,6 @@ export default automation({
 					: [
 							{
 								to: [...new Set(readers)].map((user) => ({ user })),
-								via,
 								title: mail.subject,
 								description: mail.text,
 								link: { model: 'tasks' as const, id: f.id },
@@ -172,7 +169,6 @@ export default automation({
 
 		if (ctx.trigger.kind === 'system' && ctx.trigger.cause === 'time') {
 			const offset = ctx.trigger.offset;
-			const via = yield* workspaceChannels(ctx);
 			const initial: number = 0;
 			const total = yield* ctx.query.tasks(
 				{
@@ -185,7 +181,7 @@ export default automation({
 					limit: 500
 				},
 				function* (rows, { acc }) {
-					return acc + (yield* notifyRows(rows, via, (f) => reminderStep(offset, f.reminder)));
+					return acc + (yield* notifyRows(rows, (f) => reminderStep(offset, f.reminder)));
 				},
 				{ initial }
 			);
@@ -242,7 +238,6 @@ export default automation({
 		const tomorrow = PlainDate.unsafe(
 			DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(ctx.today), { days: 1 }))
 		);
-		const via = yield* workspaceChannels(ctx);
 		const initial: number = 0;
 		const total = yield* ctx.query.tasks(
 			{
@@ -256,9 +251,7 @@ export default automation({
 				limit: 500
 			},
 			function* (rows, { acc }) {
-				return (
-					acc + (yield* notifyRows(rows, via, (f) => reminderFor(f.due_on, ctx.today, f.reminder)))
-				);
+				return acc + (yield* notifyRows(rows, (f) => reminderFor(f.due_on, ctx.today, f.reminder)));
 			},
 			{ initial }
 		);

@@ -141,8 +141,8 @@ A `customer_notices` row goes out on both channels.
 Both write to the same row. When they collide, `deliver_notices` retries the write, never the message. Outbound customer
 notices and fallback messages for unlinked providers are localized in English and Chinese via `src/service/notices/+service.ts`.
 
-Providers with a linked user receive in-app and WhatsApp notifications through `ctx.notify`; unlinked providers with a
-phone number fall back to direct WhatsApp messaging.
+Providers with a linked user are notified through `ctx.notify`: in the app, and on the channels switched on for them in
+notification settings. Unlinked providers with a phone number are messaged on WhatsApp with `ctx.send`.
 
 ## 7. Who may do what
 

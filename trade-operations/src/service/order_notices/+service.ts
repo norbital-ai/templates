@@ -343,7 +343,6 @@ export type BuiltNotice = {
 	readonly to: readonly NoticeRecipient[];
 	readonly title: LocalizedMessage;
 	readonly description: LocalizedMessage;
-	readonly via: readonly ['email'];
 	readonly link:
 		| { readonly model: 'orders'; readonly id: Id<'orders'> }
 		| { readonly model: 'credit_releases'; readonly id: Id<'credit_releases'> }
@@ -351,7 +350,7 @@ export type BuiltNotice = {
 	readonly once: string;
 };
 
-/** Pure kernel: builds strictly ONE notice per `CreditReleaseEvent` (one email per `credit_releases` record). */
+/** Pure kernel: builds strictly ONE notice per `CreditReleaseEvent` (one per `credit_releases` record). */
 export function buildCreditReleaseNotices(
 	actor: Actor,
 	events: readonly CreditReleaseEvent[],
@@ -414,7 +413,6 @@ export function buildCreditReleaseNotices(
 					badges: badgesParts.join(' '),
 					items
 				}),
-				via: ['email'] as const,
 				link: { model: 'credit_releases' as const, id: release.id },
 				once: `credit_release:${release.id}:${action}:${release.revision}:${stableHash(billsSummary)}`
 			}
@@ -498,7 +496,6 @@ export function buildOrderNotices(
 				badges,
 				items: tableRows(item.under.map(factPair))
 			}),
-			via: ['email'] as const,
 			link: item.orderId
 				? { model: 'orders' as const, id: item.orderId }
 				: { path: item.label.badges.includes('PO') ? '/app/purchasing' : '/app/sales' },
@@ -562,7 +559,6 @@ export function buildOrderNotices(
 				description: localized(`notifications.orders.${action}_many_body`, {
 					rows: tableRows(rows)
 				}),
-				via: ['email'] as const,
 				link: {
 					path: batch.every((item) => item.label.badges.includes('PO'))
 						? '/app/purchasing'

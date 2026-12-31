@@ -124,9 +124,6 @@ export default messages({
 	'models.report.fields.summary': 'In today’s report',
 	'models.portfolio_settings.help.benchmarks':
 		'Indices the markets table leads with, by quote symbol: "^GSPC" for the S&P 500, "^STI" for the Straits Times Index.',
-	'models.portfolio_settings.fields.report_channel': 'Report delivery channel',
-	'models.portfolio_settings.help.report_channel':
-		'The connected envoy channel used to send the daily report PDF to subscribers. Leave blank to auto-select when exactly one channel is connected.',
 	'automations.portfolio_agent.label': 'Daily portfolio report',
 	'automations.portfolio_agent.input.fields.send': 'Send to the subscribers',
 	'errors.settings_ambiguous':
@@ -163,11 +160,10 @@ export default messages({
 	'app.portfolio.dashboard': 'Dashboard',
 	'app.portfolio.reports': 'Reports',
 	'app.portfolio.holdings': 'Holdings',
-	'app.configuration.guide_settings':
-		'The base currency, what the report covers and where it is sent',
+	'app.configuration.guide_settings': 'The base currency and what the report covers',
 	'app.configuration.title': 'Configuration',
 	'app.configuration.description':
-		'Portfolio setup and distribution: base currency, benchmarks, report focus, delivery channel, and subscribers.',
+		'Portfolio setup and distribution: base currency, benchmarks, report focus, and subscribers.',
 	'app.configuration.settings': 'Settings',
 	'component.dashboard.title': 'Dashboard',
 	'component.dashboard.description':
@@ -224,27 +220,7 @@ export default messages({
 	'component.settings.loading': 'Loading settings',
 	'component.subscribers.title': 'Subscribers',
 	'component.subscribers.description':
-		'Each morning, once the report is filed, the envoy sends it with its PDF to every subscriber on WhatsApp, Telegram, Slack or Discord. Readers can also subscribe themselves from Reports.',
-	'component.subscribers.no_envoy':
-		'No envoy is deployed: subscribers get the report in their inbox only. Deploy one on a connected chat channel under Workspace → Connection → Envoys.',
-	'component.subscribers.sent_through': 'Sent through {accounts}.',
-	'component.subscribers.channel_auto': 'Auto (when 1 channel is connected)',
-	'component.subscribers.connected': 'Connected',
-	'component.subscribers.not_connected': 'Not connected',
-	'component.subscribers.auto_single': 'Automatically sending through {channel}.',
-	'component.subscribers.selected_not_deployed':
-		'{channel} has no active envoy deployed. Assign an envoy in Workspace → Connection → Envoys so reports deliver outside the app.',
-	'component.subscribers.selected_unpaired':
-		'{channel} is not connected yet. Pair it in Workspace → Connection → Channels. Reports go to inboxes only until connected.',
-	'component.subscribers.unpaired_envoy':
-		'Your envoy channel is not connected yet. Pair it in Workspace → Connection → Channels. Subscribers get the report in their inbox only until paired.',
-	'component.subscribers.multiple_envoys':
-		'{count} connected envoy channels found. Choose one so subscribers receive the daily report outside the app.',
-	'component.subscribers.channels_incomplete':
-		'More than 100 envoys or chat accounts are active and only the first 100 are listed here. The daily report checks all of them when it is sent.',
-	'component.subscribers.delivery_column': 'Delivery',
-	'component.subscribers.inbox_only': 'App inbox',
-	'component.subscribers.missing_handle': 'Missing {channel} handle',
+		'Each morning, once the report is filed, every subscriber gets it with its PDF, in the app and on the channels they have switched on. Readers can also subscribe themselves from Reports.',
 	'component.warnings.title': 'Report warnings ({count})',
 	'component.warnings.fx': 'FX',
 	'component.warnings.quote': 'Quote',
@@ -260,7 +236,7 @@ export default messages({
 		'The daily report: the totals computed from the book and the market, and one call per holding.',
 	'models.report_subscription.description': 'A user who receives the daily report directly.',
 	'automations.portfolio_agent.description':
-		'Once a day: prices the book and its benchmarks, files each line’s P&L, researches the market and the largest lines in its browser, writes the day’s report with every claim cited (a section per line with cited news), and sends its record view as a PDF to every subscriber through the accounts an envoy is deployed on.',
+		'Once a day: prices the book and its benchmarks, files each line’s P&L, researches the market and the largest lines in its browser, writes the day’s report with every claim cited (a section per line with cited news), and sends its record view as a PDF to every subscriber.',
 	'automations.report_pdf.description': 'Download reports as the PDF their subscribers receive.',
 	'notifications.portfolio_report.title': 'Portfolio report · {date}',
 	'notifications.portfolio_report.subscriber_description': '{headline}\n\n{summary}',

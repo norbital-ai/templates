@@ -10,11 +10,6 @@ import {
 } from '@norbital-ai/fuselage';
 import { computeMetrics, isPosition, isQuoteBeforeStatement } from '../service/book/+service.ts';
 import {
-	CHAT_DRIVERS,
-	resolveDeliveryChannel,
-	summarizeDeliveryResolution
-} from '../service/channel/+service.ts';
-import {
 	NEWS_URL,
 	QUOTE_SOURCE,
 	QUOTE_URL,
@@ -111,58 +106,6 @@ const readWeb = (ctx: Pick<AgentCtx, 'web'>, url: string, raw = false) =>
 		Effect.tapCause((cause) => Effect.logWarning(`web.read failed for ${url}`, cause)),
 		Effect.result
 	);
-
-const resolveChannelDelivery = Effect.fnUntraced(function* (
-	selectedId: string | null,
-	subscriberCount: number,
-	ctx: Pick<AgentCtx, 'query'>,
-	sink: RunSink
-) {
-	const { sys_envoy, sys_envoy_channel, sys_integration } = yield* Effect.all(
-		{
-			sys_envoy: ctx.query.sys_envoy({
-				name: 'default',
-				where: { active: { eq: true } },
-				omit: [
-					'audience',
-					'task',
-					'policies',
-					'group_messages',
-					'delegation',
-					'triage',
-					'triage_scope',
-					'dm'
-				]
-			}),
-			sys_envoy_channel: ctx.query.sys_envoy_channel({
-				name: 'default',
-				where: { active: { eq: true } },
-				omit: ['scope', 'group_messages']
-			}),
-			sys_integration: ctx.query.sys_integration({
-				name: 'default',
-				where: {
-					active: { eq: true },
-					owner: { is_null: true },
-					integration: { in: [...CHAT_DRIVERS] }
-				},
-				omit: ['configuration', 'import_start', 'listen', 'classifier', 'status']
-			})
-		},
-		{ concurrency: 'unbounded' }
-	);
-
-	const { resolution } = resolveDeliveryChannel({
-		envoys: sys_envoy.rows,
-		bindings: sys_envoy_channel.rows,
-		integrations: sys_integration.rows,
-		selectedId
-	});
-	const plan = summarizeDeliveryResolution(resolution, subscriberCount);
-	if (plan.logLine !== null) sink.log.push(plan.logLine);
-	if (plan.warning !== null) sink.warnings.push(plan.warning);
-	return plan.via;
-});
 
 const fetchRates = Effect.fnUntraced(function* (
 	base: string,
@@ -372,7 +315,6 @@ const deliverReportNotifications = Effect.fnUntraced(function* (
 	headline: string,
 	summary: string,
 	subscribers: readonly Id<'sys_user'>[],
-	via: Effect.Success<ReturnType<typeof resolveChannelDelivery>>,
 	book: readonly EvaluatedBookLine<HoldingRow>[],
 	ctx: Pick<AgentCtx, 'progress' | 'convert' | 'notify' | 'today'>
 ) {
@@ -393,7 +335,6 @@ const deliverReportNotifications = Effect.fnUntraced(function* (
 				summary: unlinked(summary)
 			}),
 			to: subscribers.map((user) => ({ user })),
-			via,
 			link: reportLink,
 			attachments: [pdf],
 			once: reportOnce
@@ -558,13 +499,6 @@ export default automation({
 		);
 		if (rows.length === 0) return;
 
-		const via = yield* resolveChannelDelivery(
-			settings?.report_channel ?? null,
-			subscribers.length,
-			ctx,
-			sink
-		);
-
 		yield* ctx.progress({ text: 'Fetching FX rates, quotes and benchmarks', ratio: 0.2 });
 		const rates = yield* fetchRates(base, ctx, sink);
 		const rateOf = (code: string) => (code === base ? 1 : rates.get(code));
@@ -685,7 +619,6 @@ export default automation({
 			assembled.headline,
 			assembled.summary,
 			subscribers,
-			via,
 			book,
 			ctx
 		);

@@ -137,9 +137,6 @@ export default messages({
 	'models.portfolio_settings.fields.benchmarks': '基准',
 	'models.portfolio_settings.help.benchmarks':
 		'市场表格优先展示的指数，按报价代码：“^GSPC”为 S&P 500，“^STI”为海峡时报指数。',
-	'models.portfolio_settings.fields.report_channel': '报告发送渠道',
-	'models.portfolio_settings.help.report_channel':
-		'用于向订阅者发送每日报告 PDF 的已连接渠道助手。留空则在仅有一个已连接渠道时自动选择。',
 	'automations.portfolio_agent.label': '每日投资组合报告',
 	'automations.portfolio_agent.input.fields.send': '发送给订阅者',
 	'errors.holdings_not_updated': '持仓未能更新，因此未提交当日报告。',
@@ -157,10 +154,9 @@ export default messages({
 	'app.portfolio.dashboard': '仪表盘',
 	'app.portfolio.reports': '报告',
 	'app.portfolio.holdings': '持仓',
-	'app.configuration.guide_settings': '基础货币、报告范围与发送渠道',
+	'app.configuration.guide_settings': '基础货币与报告范围',
 	'app.configuration.title': '配置',
-	'app.configuration.description':
-		'投资组合设置与分发：基础货币、基准指数、报告重点、发送渠道与订阅者。',
+	'app.configuration.description': '投资组合设置与分发：基础货币、基准指数、报告重点与订阅者。',
 	'app.configuration.settings': '设置',
 	'component.dashboard.title': '仪表盘',
 	'component.dashboard.description':
@@ -212,27 +208,7 @@ export default messages({
 	'component.settings.loading': '正在加载设置',
 	'component.subscribers.title': '订阅者',
 	'component.subscribers.description':
-		'每天早上，报告提交后，渠道助手会通过每位订阅者自己的 WhatsApp、Telegram、Slack 或 Discord，将报告连同 PDF 发送给他们。读者也可在报告页面自行订阅。',
-	'component.subscribers.no_envoy':
-		'未部署渠道助手：订阅者只能在收件箱中收到报告。请在工作区 → 连接 → 渠道助手中，在已连接的聊天渠道上部署一个。',
-	'component.subscribers.sent_through': '通过 {accounts} 发送。',
-	'component.subscribers.channel_auto': '自动（仅 1 个已连接渠道时）',
-	'component.subscribers.connected': '已连接',
-	'component.subscribers.not_connected': '未连接',
-	'component.subscribers.auto_single': '自动通过 {channel} 发送。',
-	'component.subscribers.selected_not_deployed':
-		'{channel} 尚未部署活跃的渠道助手，请在工作区 → 连接 → 渠道助手中配置后再在应用外发送。',
-	'component.subscribers.selected_unpaired':
-		'{channel} 尚未连接，请在工作区 → 连接 → 渠道中完成配对。连接前报告仅发送至收件箱。',
-	'component.subscribers.unpaired_envoy':
-		'您的渠道助手尚未连接，请在工作区 → 连接 → 渠道中完成配对。配对前订阅者仅在收件箱中收到报告。',
-	'component.subscribers.multiple_envoys':
-		'检测到 {count} 个已连接的渠道助手，请选择一个，以便订阅者在应用外收到每日报告。',
-	'component.subscribers.channels_incomplete':
-		'活跃的渠道助手或聊天账号超过 100 个，此处仅列出前 100 个；每日报告发送时会检查全部。',
-	'component.subscribers.delivery_column': '发送方式',
-	'component.subscribers.inbox_only': '应用收件箱',
-	'component.subscribers.missing_handle': '缺少 {channel} 账号',
+		'每天早上，报告提交后，每位订阅者都会在应用内及其已开启的渠道收到报告和 PDF。读者也可在报告页面自行订阅。',
 	'component.warnings.title': '报告告警（{count}）',
 	'component.warnings.fx': '汇率',
 	'component.warnings.quote': '行情',
@@ -280,7 +256,7 @@ export default messages({
 	'models.report.description': '每日报告：根据持仓与行情计算的汇总数据，以及每项持仓的判断。',
 	'models.report_subscription.description': '直接接收每日报告的用户。',
 	'automations.portfolio_agent.description':
-		'每日运行一次：为持仓与基准定价、记录每项持仓的盈亏、在浏览器中研究市场与主要持仓、撰写每条论断均附来源引用的当日报告（含各持仓引用新闻），并通过渠道助手所部署的账号将报告渲染为 PDF 发送给每位订阅者。',
+		'每日运行一次：为持仓与基准定价、记录每项持仓的盈亏、在浏览器中研究市场与主要持仓、撰写每条论断均附来源引用的当日报告（含各持仓引用新闻），并将报告渲染为 PDF 发送给每位订阅者。',
 	'automations.report_pdf.description': '以订阅者收到的 PDF 格式下载报告。',
 	'notifications.portfolio_report.title': '投资组合报告 · {date}',
 	'notifications.portfolio_report.subscriber_description': '{headline}\n\n{summary}',

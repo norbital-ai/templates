@@ -33,11 +33,11 @@ A new workspace starts with its two teams and nothing to book. An operator:
 3. Reviews **Configuration → Scheduling rules**.
 4. Connects accounts in **Settings → Connections**:
 
-| Connection    | Without it                                                            |
-| ------------- | --------------------------------------------------------------------- |
-| WhatsApp      | Customer notices go by email only; providers are told in the app only |
-| Email         | Customer notices go by WhatsApp only                                  |
-| Google Routes | Driving times are estimated from distance at 25 km/h                  |
+| Connection    | Without it                                                                       |
+| ------------- | -------------------------------------------------------------------------------- |
+| WhatsApp      | Customer notices go by email only; providers without a user account are not told |
+| Email         | Customer notices go by WhatsApp only                                             |
+| Google Routes | Driving times are estimated from distance at 25 km/h                             |
 
 ## Seeds and migrations
 

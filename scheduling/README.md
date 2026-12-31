@@ -67,7 +67,7 @@ Stands alone or sits inside your website.
 - **Open times:** Published to the portal without naming providers, and refreshed as schedules change.
 - **Portal booking:** A quote lasts 15 minutes. A request is booked at once when a provider is free; otherwise operations and the customer are told.
 - **Routes:** Driving times are refreshed as routes change. An appointment that can no longer be reached is reassigned, and flexible ones outside the free-change window are rearranged to cut driving.
-- **Shift checks:** Each provider is asked in the app and on WhatsApp. A decline, or no reply in time, records the day off and proposes replacements.
+- **Shift checks:** Each provider is asked in the app and on the channels they have switched on, or on WhatsApp when they have no account. A decline, or no reply in time, records the day off and proposes replacements.
 - **Arrivals:** A late estimate, or a position older than 15 minutes, alerts operations.
 - **Notices:** Customers hear about confirmations, changes and cancellations on WhatsApp and email, with delivery recorded.
 

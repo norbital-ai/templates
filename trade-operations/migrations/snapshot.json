@@ -4203,6 +4203,10 @@
 				"name": {
 					"kind": "text"
 				},
+				"notifies": {
+					"default": false,
+					"kind": "bool"
+				},
 				"owner": {
 					"kind": "ref",
 					"optional": true,
@@ -4809,8 +4813,7 @@
 					"optional": true
 				},
 				"member": {
-					"kind": "text",
-					"optional": true
+					"kind": "text"
 				},
 				"once": {
 					"kind": "text",
@@ -4840,12 +4843,7 @@
 					"on": [
 						"member",
 						"at"
-					],
-					"where": {
-						"member": {
-							"is_null": false
-						}
-					}
+					]
 				}
 			],
 			"key": "text",

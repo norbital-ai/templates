@@ -110,8 +110,7 @@ export default automation({
 								path: '/app/hr_employee/self_service',
 								label: 'notifications.annual_particulars.action' as const
 							},
-							...(deliverable ? { via: ['email'] as const } : {}),
-							once: `annual-particulars:${year}:${deliverable ? 'email' : 'inbox'}`
+							once: `annual-particulars:${year}`
 						}
 					];
 				});

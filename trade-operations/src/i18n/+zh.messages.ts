@@ -1777,8 +1777,7 @@ export default messages({
 	'models.commercial_settings.help.stock_fresh_minutes':
 		'系统会反复从金蝶读取库存。最近一次读取早于此时间时，库存页面和预留会提示数字可能已过时。',
 	'settings.reminders.morning': '晨间提醒',
-	'settings.reminders.morning.hint':
-		'每天早上 08:00，每人会在应用内和邮箱各收到一条通知，列出与其相关的事项。',
+	'settings.reminders.morning.hint': '每天早上 08:00，每人会收到一条通知，列出与其相关的事项。',
 	'settings.reminders.figures': '数字与报价',
 	'settings.reminders.on_the_day': '当天',
 	'settings.reminders.ahead': '提前{span}',

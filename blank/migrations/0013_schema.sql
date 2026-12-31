@@ -1,0 +1,42 @@
+-- 0013_schema.sql: 7 step(s), from ce1b59eef0b4170cb81efec4f1d944fe856aa5c84fa540a7c7df0d2d0bf0a894 to 219cd07cb57080d3e30737e8a48876e7a7d3fe7b057621263270d27ba9ee8c40.
+-- Edit freely: `verify` replays every file on a scratch database and compares it with the schema.
+-- hazard: additive: adds an object or widens a stored type without discarding existing values.
+-- hazard: backfill: a derived column is filled from every row (time grows with the table).
+-- hazard: validating: refuses, naming the constraint and the row count, if existing rows break it.
+-- operational risk: access-exclusive-lock: may acquire an ACCESS EXCLUSIVE lock, blocking reads and writes while held.
+-- operational risk: table-scan: may scan existing rows; work grows with the table.
+-- operational risk: writes-blocked: may block table writers, or conflicting row writers for an UPDATE.
+
+-- step drop:index:sys_notification.sys_notification__ix__846c656b (additive)
+-- operational risk: access-exclusive-lock
+drop index if exists "sys_notification__ix__846c656b";
+
+-- step replace:history:schema:sys_integration (additive)
+select fus_history_register('sys_integration','{"computed":{"state":{"expr":{"when":[{"field":"active"},{"coalesce":[{"json_text":[{"field":"status"},"state"]},"unpaired"]},"paused"]},"kind":"enum","values":["connected","error","unpaired","paused"]}},"fields":{"active":{"default":true,"kind":"bool"},"classifier":{"kind":"json","optional":true},"configuration":{"default":{},"kind":"json"},"epoch":{"kind":"text","optional":true},"import_start":{"kind":"json","optional":true},"integration":{"kind":"text"},"listen":{"kind":"json","optional":true},"name":{"kind":"text"},"notifies":{"default":false,"kind":"bool"},"owner":{"kind":"ref","optional":true,"to":"sys_user"},"revision":{"default":1,"kind":"int"},"status":{"kind":"json","optional":true},"updated_at":{"default":{"var":"now"},"kind":"instant"}},"key":"text","record_label":"record.name","unique":[{"fields":["owner","integration"],"name":"one_per_member","where":{"integration":{"ne":"personal_mcp"},"owner":{"is_null":false}}}]}'::jsonb);
+
+-- step create:column:sys_integration.notifies (additive)
+-- operational risk: access-exclusive-lock
+alter table "sys_integration" add column "notifies" boolean default false;
+
+-- step create:backfill:sys_integration.notifies (backfill)
+with carried as (delete from "sys_notification" where "member" is null returning "recipient" ->> 'channel' as channel) update "sys_integration" set "notifies" = true where "id" in (select channel from carried);
+
+-- step create:notNull:sys_integration.notifies (validating)
+-- operational risk: access-exclusive-lock, table-scan
+do $store$ declare n bigint; begin
+	execute 'select count(*)::int as n from "sys_integration" where "notifies" is null' into n;
+	if n > 0 then raise exception 'notNull:sys_integration.notifies refuses % existing row(s)', n; end if;
+end $store$;
+alter table "sys_integration" alter column "notifies" set not null;
+
+-- step create:notNull:sys_notification.member (validating)
+-- operational risk: access-exclusive-lock, table-scan
+do $store$ declare n bigint; begin
+	execute 'select count(*)::int as n from "sys_notification" where "member" is null' into n;
+	if n > 0 then raise exception 'notNull:sys_notification.member refuses % existing row(s)', n; end if;
+end $store$;
+alter table "sys_notification" alter column "member" set not null;
+
+-- step create:index:sys_notification.sys_notification__ix__38b34476 (additive)
+-- operational risk: writes-blocked, table-scan
+create index "sys_notification__ix__38b34476" on "sys_notification" ("member", "at");

@@ -351,8 +351,6 @@ export const alertProviders = Effect.fnUntraced(function* (
 		omit: ['unavailable_provider', 'booking', 'proposed_provider']
 	});
 	if (rows.length === 0) return;
-	const account = yield* whatsappAccount(ctx);
-	const via = account === null ? undefined : ([account] as const);
 	const { linked, unlinked } = partitionAlertTargets(rows);
 	yield* ctx.notify(
 		linked.map((a) => ({
@@ -363,11 +361,12 @@ export const alertProviders = Effect.fnUntraced(function* (
 				address: a.address
 			}),
 			to: [{ user: a.user }],
-			...(via === undefined ? {} : { via }),
 			link: { model: 'appointments', id: a.id },
 			once: `assigned-${a.id}-${a.providerId}-${a.start}`
 		}))
 	);
+	if (unlinked.length === 0) return;
+	const account = yield* whatsappAccount(ctx);
 	if (account === null) return;
 	for (const { phone, items } of unlinked)
 		yield* ctx.send(account, {

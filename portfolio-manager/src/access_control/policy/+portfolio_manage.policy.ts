@@ -14,9 +14,6 @@ export default policy({
 		},
 		report: { read: true, delete: {} },
 		portfolio_settings: { crud: true, queries: { default: {}, currency: {} } },
-		sys_integration: { read: true },
-		sys_envoy: { read: true },
-		sys_envoy_channel: { read: true },
 		report_subscription: { read: true, create: {}, delete: {} },
 		sys_user: { read: true }
 	}

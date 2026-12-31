@@ -418,8 +418,7 @@ export const buildFxUsed = (
 			rate: formatNumberDecimal(rate, 6)
 		}));
 
-export type ReportWarningCategory =
-	'fx' | 'quote' | 'benchmark' | 'research' | 'model' | 'delivery';
+export type ReportWarningCategory = 'fx' | 'quote' | 'benchmark' | 'research' | 'model';
 
 export type ReportWarning = {
 	readonly category: ReportWarningCategory;

@@ -27,12 +27,12 @@ bunx fuselage build             # write .norbital/ and the release artifact
 
 Most settings are records, so a workspace changes them without touching source.
 
-| What                                             | Where                                                                                                                      |
-| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| Base currency, benchmarks, report focus, channel | **Configuration → Settings → Book and report** (`portfolio_settings`)                                                      |
-| Who receives the report                          | **Configuration → Settings → Subscribers**, or **Portfolio → Reports** for yourself                                        |
-| Chat delivery                                    | Deploy an active envoy on a WhatsApp, Telegram, Slack or Discord account, then choose that account as the delivery channel |
-| Time zone, locale, languages                     | `src/+workspace.ts`                                                                                                        |
+| What                                    | Where                                                                               |
+| --------------------------------------- | ----------------------------------------------------------------------------------- |
+| Base currency, benchmarks, report focus | **Configuration → Settings → Book and report** (`portfolio_settings`)               |
+| Who receives the report                 | **Configuration → Settings → Subscribers**, or **Portfolio → Reports** for yourself |
+| Where each subscriber gets it           | Their inbox, and the channels switched on for them in **Settings → Notifications**  |
+| Time zone, locale, languages            | `src/+workspace.ts`                                                                 |
 
 ## Seeds and migrations
 

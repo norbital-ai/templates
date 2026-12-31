@@ -26,14 +26,13 @@ report_subscription/      (+model.ts)
 - Verified pure services (`src/service/`):
   - `src/service/holding/+service.ts` (`OWNER_HOLDING_FIELDS`, `AGENT_HOLDING_FIELDS`, `normalizeHolding`, `evaluateHoldingBatch` + colocated `+verify.tla.ts`) and `src/service/holding/io.ts` (`withTotals`)
   - `src/service/book/+service.ts` (exact `ScaledDecimal` rounding/formatting, `valueLine`, `costInBase`, `isQuoteBeforeStatement`, `computeMetricsKernel`, `computeMetrics`, `isPosition`, `roundNumber` + colocated `+verify.tla.ts`)
-  - `src/service/channel/+service.ts` (`resolveDeliveryChannel`, chat handle mapping + colocated `+verify.tla.ts`)
   - `src/service/market/+service.ts` (Yahoo Finance, ExchangeRate-API, Google News RSS parsers, bounded `signalsOf`, `cite`, `isSafeHttpUrl`, `providerName` + colocated `+verify.tla.ts`) and `src/service/market/io.ts` (`readPage`, `search` browser/web glue)
   - `src/service/report/+service.ts` (consolidated position prompt builder with per-holding isolated sources, report entry builder, lead prompt builder, `dedupeMarkets`, `nextPnlHistory`, `buildFxUsed` + colocated `+verify.tla.ts`)
 - UI helpers (`src/lib/portfolio/`):
   - `labels.ts` (shared translated enum labels, badge variants, signed percentage formatting)
 - Record views:
   - `holding/+representation.svelte` separates editable statement inputs from read-only live signals, collapsible technical indicators, and cited research.
-  - `portfolio_settings/+representation.svelte` keeps base currency, delivery channel, benchmarks, and report focus in one section and one Save.
+  - `portfolio_settings/+representation.svelte` keeps base currency, benchmarks, and report focus in one section and one Save.
   - `report/+representation.svelte` is the locked client-facing report and PDF view, with header PDF download popover, bounded charts, run warnings for owners only, and a rendered Sources footer.
 
 ## Gates

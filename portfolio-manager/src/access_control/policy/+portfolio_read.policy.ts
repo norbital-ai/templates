@@ -10,7 +10,7 @@ export default policy({
 	grants: {
 		holding: { read: true },
 		report: { read: true },
-		/** Narrow non-sensitive read of base currency so Holdings formats values cleanly without exposing setup/channels. */
+		/** Narrow non-sensitive read of base currency so Holdings formats values cleanly without exposing setup. */
 		portfolio_settings: { queries: { currency: {} } },
 		/** Only their own row: create and delete it for themselves, never for someone else. */
 		report_subscription: {
