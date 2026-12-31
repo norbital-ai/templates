@@ -149,7 +149,7 @@ LEFT JOIN (SELECT e.FInterID,MIN(${sales ? 'COALESCE(moved.FDate,noted.delivered
   LEFT JOIN dbo.ICStockBill moved ON moved.FTranType=${bill.movement}
    AND moved.FInterID=CASE WHEN e.FSourceTranType=${bill.movement} THEN e.FSourceInterID WHEN corrected.FSourceTranType=${bill.movement} THEN corrected.FSourceInterID END
   ${sales ? `LEFT JOIN (${notedLines}) noted ON noted.fid=e.FInterID AND noted.entry=e.FEntryID` : ''}
-  LEFT JOIN dbo.${bill.order} o ON o.FInterID=${sales ? 'COALESCE(NULLIF(e.FOrderInterID,0),noted.order_fid)' : 'e.FOrderInterID'}
+  LEFT JOIN dbo.${bill.order} o ON o.FInterID=${sales ? 'COALESCE(NULLIF(e.FOrderInterID,0),NULLIF(corrected.FOrderInterID,0),noted.order_fid)' : 'COALESCE(NULLIF(e.FOrderInterID,0),NULLIF(corrected.FOrderInterID,0))'}
   GROUP BY e.FInterID) made ON made.FInterID=i.FInterID
 LEFT JOIN (SELECT e.FInterID,billed.FCustomer,MIN(billed.FID) AS FID FROM dbo.${bill.invoice}Entry e
   JOIN dbo.t_RP_Contact billed ON billed.FRP=${bill.settlement.rp} AND billed.FType=${type} AND billed.FInvoiceID=e.FSourceInterID

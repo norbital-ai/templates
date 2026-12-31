@@ -19,12 +19,14 @@ CROSS APPLY (SELECT TOP 1 named.FInterID AS fid,named.FBillNo AS reference,
 WHERE ISNULL(line.FSourceTranType,0)=0 AND written.note<>''`;
 /**
  * The source line each noted line bills, as a linked line states it: the SO's one delivery line of that product and
- * quantity made by then (the NNth delivery's, where the note counts them), else the SO's only line of the product. A line
- * the note leaves ambiguous has none.
+ * quantity made by then (the NNth delivery's, where the note counts them), else the SO's only line of the product.
+ * Price-only adjustments or multi-batch lines whose note unambiguously names the customer's SO still keep `order_fid`
+ * with `source_entry = NULL` so order-level credit/debit notes are never dropped.
  */
 export const notedLines = `SELECT noted.fid,noted.entry,noted.order_fid,noted.order_number,moved.delivered_on,
- CASE WHEN moved.fid IS NOT NULL THEN 21 ELSE 81 END AS source_type,
- COALESCE(moved.fid,noted.order_fid) AS source_fid,COALESCE(moved.entry,sold.entry) AS source_entry
+ CASE WHEN moved.fid IS NOT NULL THEN 21 WHEN sold.entry IS NOT NULL THEN 81 END AS source_type,
+ COALESCE(moved.fid,CASE WHEN sold.entry IS NOT NULL THEN noted.order_fid END) AS source_fid,
+ COALESCE(moved.entry,sold.entry) AS source_entry
 FROM (${notedOrders}) noted
 OUTER APPLY (SELECT TOP 1 alike.fid,alike.entry,alike.delivered_on FROM (
  SELECT shipped.*,COUNT(*) OVER () AS found,COUNT(*) OVER (PARTITION BY shipped.nth) AS found_in_nth FROM (
@@ -36,5 +38,4 @@ OUTER APPLY (SELECT TOP 1 alike.fid,alike.entry,alike.delivered_on FROM (
  WHERE shipped.item=noted.item AND shipped.quantity=noted.quantity AND shipped.delivered_on<=noted.billed_on) alike
  WHERE alike.found=1 OR (alike.nth=noted.nth AND alike.found_in_nth=1)) moved
 OUTER APPLY (SELECT MIN(line.FEntryID) AS entry FROM dbo.SEOrderEntry line
- WHERE line.FInterID=noted.order_fid AND line.FItemID=noted.item HAVING COUNT(*)=1) sold
-WHERE moved.entry IS NOT NULL OR sold.entry IS NOT NULL`;
+ WHERE line.FInterID=noted.order_fid AND line.FItemID=noted.item HAVING COUNT(*)=1) sold`;

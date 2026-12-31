@@ -44,6 +44,8 @@ export function orderUpdateRulesSound() {
 		!metadataOnly({ archived: true }) ||
 		!metadataOnly({
 			payment_time: PlainDate.unsafe('2026-12-30'),
+			logistics_carrier: testId<'logistics_carriers'>('car-1'),
+			customer_po_files: [],
 			logistics_fee: '350.00',
 			other_freight: '120.00',
 			acceptance_discount_fee: '80.00',
@@ -87,7 +89,8 @@ export function orderUpdateRulesSound() {
 		source: ledger,
 		group_code: 'SOUTH',
 		name: 'South WH',
-		address: 'South Park'
+		address: 'South Park',
+		address_override: null
 	};
 	const wh2 = {
 		id: whEast,
@@ -95,7 +98,8 @@ export function orderUpdateRulesSound() {
 		source: ledger,
 		group_code: 'EAST',
 		name: 'East WH',
-		address: 'East Park'
+		address: 'East Park',
+		address_override: null
 	};
 	if (!admitPartyCheck(party, 'sales', wh1).ok) return false;
 	if (admitPartyCheck(party, 'purchasing', wh1).ok) return false;
@@ -112,6 +116,8 @@ export function orderUpdateRulesSound() {
 		estimated_delivery_date: day,
 		currency: 'CNY',
 		tax_inclusive: true,
+		payment_method: null,
+		order_source: null,
 		payment_terms: settleId,
 		payment_time: null,
 		trade: { kind: 'domestic' },

@@ -19,6 +19,8 @@ export const ORDER_TERMS = [
 	'estimated_delivery_date',
 	'currency',
 	'tax_inclusive',
+	'payment_method',
+	'order_source',
 	'payment_terms',
 	'payment_time',
 	'trade',
@@ -48,6 +50,8 @@ export const PRICING_BASIS_FIELDS = [
 const LOCAL_METADATA_KEYS: ReadonlySet<string> = new Set([
 	'contract_remarks',
 	'internal_memo',
+	'customer_po_files',
+	'logistics_carrier',
 	'payment_time',
 	'archived',
 	'logistics_fee',
@@ -108,6 +112,8 @@ export type OrderUpdateRow = Pick<
 	| 'estimated_delivery_date'
 	| 'currency'
 	| 'tax_inclusive'
+	| 'payment_method'
+	| 'order_source'
 	| 'payment_terms'
 	| 'payment_time'
 	| 'trade'
@@ -299,7 +305,7 @@ export type OrderUpdatePartyRow = Pick<
 
 export type OrderUpdateWarehouseRow = Pick<
 	StoredRow<'warehouses'>,
-	'id' | 'active' | 'source' | 'group_code' | 'name' | 'address'
+	'id' | 'active' | 'source' | 'group_code' | 'name' | 'address' | 'address_override'
 >;
 
 export type OrderUpdateProfileRow = Pick<
@@ -782,7 +788,7 @@ export function evaluateOrderCreates<TSet extends OrderCreateSetShape>(args: {
 	readonly parties: readonly OrderUpdatePartyRow[];
 	readonly warehouses: readonly Pick<
 		OrderUpdateWarehouseRow,
-		'id' | 'source' | 'name' | 'address'
+		'id' | 'source' | 'name' | 'address' | 'address_override'
 	>[];
 	readonly contacts: readonly OrderContact[];
 	readonly settlements: readonly Pick<StoredRow<'settlements'>, 'id' | 'name'>[];

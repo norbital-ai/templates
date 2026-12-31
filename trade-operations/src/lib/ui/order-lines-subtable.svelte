@@ -346,6 +346,13 @@
 						align: 'end' as const,
 						cell: unitPriceCell
 					},
+					{
+						key: 'total',
+						label: label(ctx, 'order_lines', 'total'),
+						width: 148,
+						align: 'end' as const,
+						cell: totalCell
+					},
 					...(showFloors
 						? [
 								{
@@ -376,13 +383,6 @@
 						width: 76,
 						align: 'end' as const,
 						cell: taxRateCell
-					},
-					{
-						key: 'total',
-						label: label(ctx, 'order_lines', 'total'),
-						width: 148,
-						align: 'end' as const,
-						cell: totalCell
 					}
 				]
 			: []),

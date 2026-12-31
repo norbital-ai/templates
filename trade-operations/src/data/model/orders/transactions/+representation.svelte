@@ -264,6 +264,7 @@
 					reference: defaultRow.reference,
 					status: defaultRow.status,
 					credit_note: defaultRow.credit_note,
+					debit_note: defaultRow.debit_note,
 					original_invoice: defaultRow.original_invoice,
 					issued_on: defaultRow.issued_on,
 					due_on: defaultRow.due_on,
@@ -291,6 +292,22 @@
 		});
 		return report.rows[0] ?? null;
 	});
+
+	const invoiceSide = $derived(
+		(invoiceRow?.direction ?? orderRef?.direction) === 'purchasing'
+			? ('purchasing' as const)
+			: ('sales' as const)
+	);
+	const invoiceDocKind = $derived(
+		invoiceRow?.creditNote
+			? ('credit_note' as const)
+			: invoiceRow?.debitNote
+				? ('debit_note' as const)
+				: ('invoice' as const)
+	);
+	const invoiceTypeLabel = $derived(
+		ctx.t(`component.order_ledger_kind_${invoiceSide}_${invoiceDocKind}`)
+	);
 
 	const fmtDate = (d: string | null | undefined) =>
 		d ? format({ kind: 'date' }, d, { locale: ctx.locale }) : '—';
@@ -393,7 +410,7 @@
 	mode={view.mode}
 	{...tx === null ? { values: view.mode === 'create' ? view.values : {} } : { id: tx.id }}
 	subtitle={tx
-		? [tx.kind === 'delivery' ? ctx.t('app.delivery_orders.title') : ctx.t('app.invoices.title')]
+		? [tx.kind === 'delivery' ? ctx.t('app.delivery_orders.title') : invoiceTypeLabel]
 		: []}
 >
 	{#snippet actions()}
@@ -490,24 +507,34 @@
 				<Section first name="invoice_overview">
 					<Grid gap="md" minimum="compact">
 						{@render fact(label(ctx, 'transactions', 'reference'), invoiceRow.reference)}
-						{#if invoiceRow.creditNote}
-							<div class="flex flex-col gap-0.5">
-								<span class="text-xs text-muted-foreground">
-									{ctx.t('component.order_ledger_type')}
-								</span>
-								<Inline align="center" gap="xs">
-									<Badge variant="warning">{ctx.t('component.order_ledger_kind_credit_note')}</Badge
-									>
-									{#if invoiceRow.originalInvoice}
-										<span class="text-xs text-muted-foreground">
-											{ctx.t('component.order_ledger_credits_ref', {
+						<div class="flex flex-col gap-0.5">
+							<span class="text-xs text-muted-foreground">
+								{ctx.t('component.order_ledger_type')}
+							</span>
+							<Inline align="center" gap="xs">
+								<Badge
+									variant={invoiceRow.creditNote
+										? 'warning'
+										: invoiceRow.debitNote
+											? 'info'
+											: 'outline'}
+								>
+									{invoiceTypeLabel}
+								</Badge>
+								{#if (invoiceRow.creditNote || invoiceRow.debitNote) && invoiceRow.originalInvoice}
+									<span class="text-xs text-muted-foreground">
+										{ctx.t(
+											invoiceRow.creditNote
+												? 'component.order_ledger_credits_ref'
+												: 'component.order_ledger_debits_ref',
+											{
 												invoice: invoiceRow.originalInvoice
-											})}
-										</span>
-									{/if}
-								</Inline>
-							</div>
-						{/if}
+											}
+										)}
+									</span>
+								{/if}
+							</Inline>
+						</div>
 						<div class="flex flex-col gap-0.5">
 							<span class="text-xs text-muted-foreground">
 								{label(ctx, 'transactions', 'status')}

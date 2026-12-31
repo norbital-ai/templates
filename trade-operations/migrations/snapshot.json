@@ -1713,6 +1713,37 @@
 				}
 			]
 		},
+		"logistics_carriers": {
+			"audit": true,
+			"fields": {
+				"active": {
+					"default": true,
+					"kind": "bool"
+				},
+				"name": {
+					"kind": "text"
+				},
+				"notes": {
+					"kind": "text",
+					"optional": true
+				}
+			},
+			"record_label": "record.name",
+			"search": {
+				"text": [
+					"name"
+				]
+			},
+			"unique": [
+				{
+					"fields": [
+						"name"
+					],
+					"import_key": true,
+					"name": "unique_name"
+				}
+			]
+		},
 		"order_amendments": {
 			"audit": true,
 			"fields": {
@@ -2349,6 +2380,17 @@
 				"currency": {
 					"kind": "currency"
 				},
+				"customer_po_files": {
+					"accept": [
+						"application/pdf",
+						"image/jpeg",
+						"image/png"
+					],
+					"kind": "file",
+					"many": true,
+					"max": "20MiB",
+					"optional": true
+				},
 				"delivery_address": {
 					"kind": "text",
 					"optional": true
@@ -2441,6 +2483,16 @@
 					"default": false,
 					"kind": "bool"
 				},
+				"logistics_carrier": {
+					"kind": "ref",
+					"optional": true,
+					"to": "logistics_carriers",
+					"where": {
+						"active": {
+							"eq": true
+						}
+					}
+				},
 				"logistics_fee": {
 					"kind": "decimal",
 					"min": 0,
@@ -2473,6 +2525,14 @@
 							"gt": "0"
 						}
 					}
+				},
+				"order_source": {
+					"kind": "enum",
+					"optional": true,
+					"values": [
+						"sales_contract",
+						"customer_po"
+					]
 				},
 				"ordered_on": {
 					"default": {
@@ -2511,6 +2571,16 @@
 					"max": 100,
 					"optional": true,
 					"was": "customer_po_no"
+				},
+				"payment_method": {
+					"kind": "enum",
+					"optional": true,
+					"values": [
+						"wire_transfer",
+						"acceptance",
+						"wire_and_acceptance",
+						"wire_or_acceptance"
+					]
 				},
 				"payment_terms": {
 					"kind": "ref",
@@ -5747,6 +5817,10 @@
 				"currency": {
 					"kind": "currency"
 				},
+				"debit_note": {
+					"default": false,
+					"kind": "bool"
+				},
 				"due_on": {
 					"kind": "date",
 					"optional": true
@@ -5937,6 +6011,10 @@
 					"kind": "bool"
 				},
 				"address": {
+					"kind": "text",
+					"optional": true
+				},
+				"address_override": {
 					"kind": "text",
 					"optional": true
 				},

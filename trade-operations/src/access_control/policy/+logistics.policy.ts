@@ -16,7 +16,8 @@ export default policy({
 		credit_releases: { queries: { logistics: { history: true } } },
 		commercial_settings: { queries: { logistics: {} } },
 		parties: { queries: { logistics: {} } },
-		warehouses: { read: true },
+		warehouses: { read: true, update: { fields: ['address_override'] } },
+		logistics_carriers: { read: true, create: {}, update: {} },
 		settlements: { read: true },
 		packagings: { read: true },
 		brands: { read: true },
@@ -27,7 +28,7 @@ export default policy({
 		products: { queries: { logistics: {}, stock: {} } },
 		orders: {
 			queries: { logistics: { history: true } },
-			update: { fields: ['logistics_fee', 'other_freight'] }
+			update: { fields: ['logistics_carrier', 'logistics_fee', 'other_freight'] }
 		},
 		order_groups: {
 			queries: {

@@ -139,8 +139,9 @@ export function invoiceReportInvariantsHold() {
 		return false;
 	}
 
-	// Credit note row (`FROB = -1`) reduces net invoiced total, keeps open === 0, and preserves `originalInvoice`.
+	// Credit note (`FROB = -1`) reduces net invoiced total with open === 0, while debit note increases net invoiced & open balance.
 	const cnId = testId<'transactions'>('cn-1');
+	const dnId = testId<'transactions'>('dn-1');
 	const cnReport = buildInvoiceReport({
 		transactions: [
 			{
@@ -182,6 +183,27 @@ export function invoiceReportInvariantsHold() {
 					owner_name: 'Alice',
 					currency: 'CNY'
 				}
+			},
+			{
+				id: dnId,
+				kind: 'invoice',
+				reference: 'DN-001',
+				status: 'issued',
+				debit_note: true,
+				original_invoice: 'INV-001',
+				issued_on: PlainDate.make('2026-06-06'),
+				due_on: PlainDate.make('2026-06-25'),
+				currency: 'CNY',
+				total: '50.00',
+				items: [],
+				order: {
+					id: soId,
+					number: 'TR-2026-100',
+					direction: 'sales',
+					party_name: 'Buyer Co',
+					owner_name: 'Alice',
+					currency: 'CNY'
+				}
 			}
 		],
 		payments: [
@@ -202,16 +224,25 @@ export function invoiceReportInvariantsHold() {
 		enrichment: null
 	});
 	const cnRow = cnReport.rows.find((r) => r.$id === cnId);
+	const dnRow = cnReport.rows.find((r) => r.$id === dnId);
 	const cnTot = cnReport.totals.find((t) => t.currency === 'CNY');
 	if (
 		!cnRow ||
 		!cnRow.creditNote ||
+		cnRow.debitNote ||
 		cnRow.originalInvoice !== 'INV-001' ||
 		cnRow.total !== '-200.00' ||
 		cnRow.open !== '0.00' ||
 		cnRow.invoiceStatus !== 'settled' ||
-		cnTot?.invoicedTotal !== '800.00' ||
-		cnTot?.openTotal !== '800.00'
+		!dnRow ||
+		!dnRow.debitNote ||
+		dnRow.creditNote ||
+		dnRow.originalInvoice !== 'INV-001' ||
+		dnRow.total !== '50.00' ||
+		dnRow.open !== '50.00' ||
+		dnRow.invoiceStatus !== 'open' ||
+		cnTot?.invoicedTotal !== '850.00' ||
+		cnTot?.openTotal !== '850.00'
 	) {
 		return false;
 	}

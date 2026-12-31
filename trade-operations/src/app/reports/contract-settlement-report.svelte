@@ -220,7 +220,9 @@
 					]
 				: []
 		),
-		transactions: o.transactions,
+		transactions: o.transactions.map((tx) =>
+			tx.kind === 'delivery' ? { ...tx, kind: 'delivery' as const } : { ...tx, kind: 'invoice' as const }
+		),
 		source_payments: o.source_payments
 	});
 

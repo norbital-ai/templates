@@ -44,15 +44,23 @@ import {
 
 /** Kingdee stores each match twice, from the invoice and from the receipt: only the invoice's side is read. */
 const matchesOf = (direction: Direction) => {
-	const { settlement, invoice } = bills[direction];
+	const bill = bills[direction];
+	const { settlement, invoice, movement, invoiceTypes } = bill;
 	const noted = direction === 'sales';
 	return {
 		from: `dbo.t_rp_CheckEntry ce JOIN dbo.t_RP_NewCheckInfo k ON k.FInterID=ce.FInterID
  JOIN dbo.t_RP_Contact c ON c.FID=k.FContactID AND c.FType=ce.FType AND c.FInvoiceID=ce.FBillID
  JOIN dbo.${invoice} h ON h.FInterID=ce.FBillID JOIN dbo.${invoice}Entry e ON e.FInterID=ce.FBillID AND e.FEntryID=ce.FEntryID
+ LEFT JOIN dbo.${invoice}Entry orig ON e.FSourceTranType IN (${invoiceTypes.join(',')}) AND orig.FInterID=e.FSourceInterId AND orig.FEntryID=e.FSourceEntryID
+ LEFT JOIN dbo.ICStockBillEntry moved ON moved.FInterID=CASE WHEN e.FSourceTranType=${movement} THEN e.FSourceInterId WHEN orig.FSourceTranType=${movement} THEN orig.FSourceInterId END AND moved.FEntryID=CASE WHEN e.FSourceTranType=${movement} THEN e.FSourceEntryID WHEN orig.FSourceTranType=${movement} THEN orig.FSourceEntryID END
  LEFT JOIN dbo.t_RP_NewReceiveBill receipt ON ce.FType_SRC=${settlement.source} AND receipt.FBillID=ce.FBillID_SRC`,
-		noted: noted ? `LEFT JOIN (${notedLines}) n ON n.fid=e.FInterID AND n.entry=e.FEntryID` : '',
-		order: noted ? 'COALESCE(NULLIF(e.FOrderInterID,0),n.order_fid)' : 'NULLIF(e.FOrderInterID,0)',
+		noted: noted
+			? `LEFT JOIN (${notedLines}) n ON n.fid=e.FInterID AND n.entry=e.FEntryID
+ LEFT JOIN (${notedLines}) cn ON orig.FInterID IS NOT NULL AND cn.fid=orig.FInterID AND cn.entry=orig.FEntryID`
+			: '',
+		order: noted
+			? 'COALESCE(NULLIF(e.FOrderInterID,0),NULLIF(orig.FOrderInterID,0),NULLIF(moved.FOrderInterID,0),n.order_fid,cn.order_fid)'
+			: 'COALESCE(NULLIF(e.FOrderInterID,0),NULLIF(orig.FOrderInterID,0),NULLIF(moved.FOrderInterID,0))',
 		where: `c.FRP=${settlement.rp} AND c.FType=${settlement.type} AND k.FCheckDate IS NOT NULL`
 	};
 };
@@ -79,7 +87,7 @@ SELECT RIGHT(REPLICATE('0',20)+${id('ce.FDetailID')},20) AS __key,${id('ce.FInte
  CASE WHEN ce.FType_SRC=${bill.settlement.source} THEN ${id('ce.FBillID_SRC')} END AS receipt,receipt.FNumber AS receipt_reference,
  other.FBillNo AS against,${id('ce.FBillID')} AS invoice,h.FBillNo AS invoice_reference,${id('e.FDetailID')} AS invoice_line,
  ${id(of.order)} AS [order],${day('k.FCheckDate')} AS settled_on,${day('receipt.FDate')} AS received_on,
- ${amount('ce.FCheckAmountFor')} AS amount,${amount(`CASE WHEN h.FTranType=${bill.ordinaryInvoice} THEN e.FAmount ELSE ${bill.invoiceGross.replaceAll('line.', 'e.')} END`)} AS gross,
+ ${amount('ce.FCheckAmountFor')} AS amount,${amount(`CASE WHEN h.FTranType IN (${bill.ordinaryInvoiceTypes.join(',')}) THEN e.FAmount ELSE ${bill.invoiceGross.replaceAll('line.', 'e.')} END`)} AS gross,
  money.FNumber AS currency
 FROM ${of.from} ${of.noted}
  LEFT JOIN dbo.${bill.invoice} other ON ce.FType_SRC=${bill.settlement.type} AND ce.FIsinit_SRC=0 AND other.FInterID=ce.FBillID_SRC

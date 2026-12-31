@@ -178,11 +178,14 @@ export const reads = {
 		...orders,
 		...moves,
 		...invoices,
+		...goods,
 		't_Currency',
 		't_RP_Contact',
+		't_RP_NewCheckInfo',
 		't_RP_Plan_Ap',
 		't_RP_Plan_Ar',
-		't_Settle'
+		't_Settle',
+		't_rp_CheckEntry'
 	],
 	'warehouses.kingdee': ['t_Item', 't_Stock']
 } as const satisfies Record<string, readonly Table[]>;

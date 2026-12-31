@@ -76,20 +76,29 @@ const deliveries = (bill: Bill) => ({
 	moves: 'e.FAmount',
 	prices: 'ol.FAmount',
 	creditNote: '0=1',
+	debitNote: '0=1',
 	originalInvoice: 'NULL'
 });
-/** A credit note's goods are those of the invoice it corrects, and a hand-entered line's those its note names. */
+/** A credit/debit note's goods and order are those of the invoice or delivery it adjusts, and a hand-entered line's those its note names. */
 const invoices = (bill: Bill) => {
 	const sales = bill.direction === 'sales';
+	const invoiceTypes = bill.invoiceTypes.join(',');
 	const goods = (column: 'FSourceInterId' | 'FSourceEntryID', noted: string) =>
 		`CASE WHEN e.FSourceTranType=${bill.movement} THEN e.${column} WHEN c.FSourceTranType=${bill.movement} THEN c.${column}${
-			sales ? ` WHEN n.source_type=${bill.movement} THEN n.${noted}` : ''
+			sales
+				? ` WHEN n.source_type=${bill.movement} THEN n.${noted} WHEN cn.source_type=${bill.movement} THEN cn.${noted}`
+				: ''
 		} END`;
 	return {
 		from: `dbo.${bill.invoice} h JOIN dbo.${bill.invoice}Entry e ON e.FInterID=h.FInterID
- LEFT JOIN dbo.${bill.invoice}Entry c ON e.FSourceTranType IN (${bill.invoiceTypes.join(',')}) AND c.FInterID=e.FSourceInterId AND c.FEntryID=e.FSourceEntryID
+ LEFT JOIN dbo.${bill.invoice}Entry c ON e.FSourceTranType IN (${invoiceTypes}) AND c.FInterID=e.FSourceInterId AND c.FEntryID=e.FSourceEntryID
  LEFT JOIN dbo.${bill.invoice} ch ON ch.FInterID=c.FInterID
- ${sales ? `LEFT JOIN (${notedLines}) n ON n.fid=e.FInterID AND n.entry=e.FEntryID` : ''}
+ ${
+		sales
+			? `LEFT JOIN (${notedLines}) n ON n.fid=e.FInterID AND n.entry=e.FEntryID
+ LEFT JOIN (${notedLines}) cn ON c.FInterID IS NOT NULL AND cn.fid=c.FInterID AND cn.entry=c.FEntryID`
+			: ''
+ }
  LEFT JOIN dbo.ICStockBillEntry g ON g.FInterID=${goods('FSourceInterId', 'source_fid')} AND g.FEntryID=${goods('FSourceEntryID', 'source_entry')}`,
 		which: '1=1',
 		// the accounting date, which Kingdee's balances go by: the typed one may be a slip of years
@@ -97,22 +106,23 @@ const invoices = (bill: Bill) => {
 		party: `h.${bill.party}`,
 		currency: 'h.FCurrencyID',
 		order: sales
-			? 'COALESCE(NULLIF(e.FOrderInterID,0),NULLIF(c.FOrderInterID,0),n.order_fid)'
-			: 'COALESCE(NULLIF(e.FOrderInterID,0),NULLIF(c.FOrderInterID,0))',
+			? 'COALESCE(NULLIF(e.FOrderInterID,0),NULLIF(c.FOrderInterID,0),NULLIF(g.FOrderInterID,0),n.order_fid,cn.order_fid)'
+			: 'COALESCE(NULLIF(e.FOrderInterID,0),NULLIF(c.FOrderInterID,0),NULLIF(g.FOrderInterID,0))',
 		entry: sales
-			? `COALESCE(NULLIF(e.FOrderEntryID,0),NULLIF(c.FOrderEntryID,0),CASE n.source_type WHEN ${bill.movement} THEN g.FOrderEntryID WHEN ${bill.type} THEN n.source_entry END)`
-			: 'COALESCE(NULLIF(e.FOrderEntryID,0),NULLIF(c.FOrderEntryID,0))',
+			? `COALESCE(NULLIF(e.FOrderEntryID,0),NULLIF(c.FOrderEntryID,0),NULLIF(g.FOrderEntryID,0),CASE n.source_type WHEN ${bill.type} THEN n.source_entry END,CASE cn.source_type WHEN ${bill.type} THEN cn.source_entry END)`
+			: 'COALESCE(NULLIF(e.FOrderEntryID,0),NULLIF(c.FOrderEntryID,0),NULLIF(g.FOrderEntryID,0))',
 		lot: 'g.FBatchNo',
 		goods: 'g',
 		net: 'e.FAmount',
 		tax: sales
-			? `CASE WHEN h.FTranType=${bill.ordinaryInvoice} THEN e.FTaxAmount ELSE e.FAllAmount-e.FAmount END`
+			? `CASE WHEN h.FTranType IN (${bill.ordinaryInvoiceTypes.join(',')}) THEN e.FTaxAmount ELSE e.FAllAmount-e.FAmount END`
 			: 'e.FTaxAmount',
 		rate: 'h.FExchangeRate',
 		cost: 'g.FAmount*e.FQty/NULLIF(g.FQty,0)',
 		moves: 'g.FAmount',
 		prices: 'e.FAmount',
 		creditNote: 'h.FROB=-1',
+		debitNote: `h.FROB<>-1 AND e.FSourceTranType IN (${invoiceTypes})`,
 		originalInvoice: 'ch.FBillNo'
 	};
 };
@@ -388,10 +398,12 @@ function tradeLine(
 		party: named.party === null ? null : (here.parties.get(named.party) ?? null),
 		product: named.product === null ? null : (here.products.get(named.product) ?? null)
 	};
-	// the second line of one number is held as `<number>:<goods>`
-	const entry = `${refs.order}:${nullableText(row, 'order_entry')}`;
+	// the second line of one number is held as `<number>:<goods>`; order-level adjustments carry no entry id
+	const rawOrderEntry = nullableText(row, 'order_entry');
+	const hasOrderEntry = rawOrderEntry !== null && rawOrderEntry !== '' && rawOrderEntry !== '0';
+	const entry = `${refs.order}:${rawOrderEntry}`;
 	const order_line =
-		refs.order === null
+		refs.order === null || !hasOrderEntry
 			? null
 			: (here.lines.get(`${entry}:${named.product}`) ?? here.lines.get(entry) ?? null);
 	const external_code = `${bills[direction].ids[kind]}:${exactId(row, 'document')}:${exactId(row, 'detail')}`;
@@ -402,7 +414,7 @@ function tradeLine(
 			(['party', 'product'] as const).every(
 				(name) => named[name] === null || refs[name] !== null
 			) &&
-			(refs.order === null || order_line !== null),
+			(refs.order === null || !hasOrderEntry || order_line !== null),
 		row: {
 			$id: external_code,
 			external_code,

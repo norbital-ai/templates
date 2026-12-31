@@ -156,7 +156,6 @@ export default messages({
 	'app.delivery_orders.title': 'Delivery Orders',
 	'app.delivery_orders.description':
 		'Read-only sales delivery orders and purchase warehouse receipts without commercial pricing.',
-	'app.invoices.title': 'Invoices',
 	'app.partners.description': 'Customers, suppliers and their agreements.',
 	'app.warehouse.description':
 		'Virtual warehouse delivery plan, reservations, products and warehouses.',
@@ -527,6 +526,21 @@ export default messages({
 	'models.orders.fields.ordered_on': 'Order date',
 	'models.orders.fields.currency': 'Currency',
 	'models.orders.fields.tax_inclusive': 'Tax inclusive',
+	'models.orders.fields.payment_method': 'Payment method',
+	'models.orders.fields.payment_method.wire_transfer': 'Wire transfer',
+	'models.orders.fields.payment_method.acceptance': 'Acceptance draft',
+	'models.orders.fields.payment_method.wire_and_acceptance': 'Wire transfer & acceptance',
+	'models.orders.fields.payment_method.wire_or_acceptance': 'Wire transfer or acceptance',
+	'models.orders.fields.order_source': 'Order source',
+	'models.orders.fields.order_source.sales_contract': 'Sales contract',
+	'models.orders.fields.order_source.customer_po': 'Customer PO',
+	'models.orders.fields.customer_po_files': 'Customer PO files',
+	'models.orders.fields.logistics_carrier': 'Logistics carrier',
+	'component.choose_order_source': 'Order documentation source',
+	'component.order_source_sales_contract_hint':
+		'Governed by our sales contract and standard contract PDF.',
+	'component.order_source_customer_po_hint':
+		'Governed by the customer PO; upload PO files directly on the order.',
 	'errors.document_layout_unpublished': 'Choose a published document layout.',
 	'models.orders.fields.payment_terms': 'Payment terms',
 	'models.orders.fields.payment_time': 'Payment time',
@@ -622,6 +636,9 @@ export default messages({
 	'models.warehouses.fields.external_code': 'Kingdee ID',
 	'models.warehouses.fields.name': 'Name',
 	'models.warehouses.fields.address': 'Address',
+	'models.warehouses.fields.address_override': 'Custom address',
+	'component.warehouse_address_override_help':
+		'Workspace-local address used on orders and contracts when set; never overwritten by Kingdee sync.',
 	'models.warehouses.fields.group_code': 'Warehouse region',
 	'models.warehouses.fields.group_name': 'Warehouse region name',
 	'models.warehouses.fields.active': 'Active',
@@ -1385,13 +1402,17 @@ export default messages({
 	'models.orders.fields.amendments': 'Amendments',
 	'section.order_deliveries': 'Deliveries',
 	'section.order_receipts': 'Goods receipts',
-	'section.order_billing': 'Billing & settlement',
+	'section.order_billing': 'Billing',
 	'component.order_deliveries_empty': 'No deliveries or returns synced for this order yet',
 	'component.order_receipts_empty': 'No goods receipts or returns synced for this order yet',
-	'component.order_billing_empty': 'No invoices, credit notes, or settlements recorded yet',
+	'component.order_billing_empty_sales':
+		'No sales invoices, credit/debit notes, or settlements recorded yet',
+	'component.order_billing_empty_purchasing':
+		'No purchase invoices, credit/debit notes, or settlements recorded yet',
 	'component.order_ledger_ordered': 'Ordered',
 	'component.order_ledger_invoiced_net': 'Net invoiced',
 	'component.order_ledger_credits': 'Credit notes',
+	'component.order_ledger_debits': 'Debit notes',
 	'component.order_ledger_cash_sales': 'Collected',
 	'component.order_ledger_cash_purchasing': 'Paid',
 	'component.order_ledger_offsets': 'Offsets',
@@ -1409,9 +1430,14 @@ export default messages({
 	'component.order_ledger_state_void': 'Void',
 	'component.order_ledger_amount': 'Amount',
 	'component.order_ledger_invoice_open': 'Open',
-	'component.order_ledger_kind_invoice': 'Invoice',
-	'component.order_ledger_kind_credit_note': 'Credit note',
+	'component.order_ledger_kind_sales_invoice': 'Sales invoice',
+	'component.order_ledger_kind_sales_credit_note': 'Sales credit note',
+	'component.order_ledger_kind_sales_debit_note': 'Sales debit note',
+	'component.order_ledger_kind_purchasing_invoice': 'Purchase invoice',
+	'component.order_ledger_kind_purchasing_credit_note': 'Purchase credit note',
+	'component.order_ledger_kind_purchasing_debit_note': 'Purchase debit note',
 	'component.order_ledger_credits_ref': 'Credits {invoice}',
+	'component.order_ledger_debits_ref': 'Adjusts {invoice}',
 	'component.order_ledger_kind_receipt': 'Receipt',
 	'component.order_ledger_kind_payment': 'Payment',
 	'component.order_ledger_kind_offset': 'Offset',
@@ -1918,6 +1944,7 @@ export default messages({
 	'models.account_entries.fields.settled_on': 'Last settled',
 	'models.account_entries.fields.audited': 'Audited in Kingdee',
 	'models.transactions.fields.credit_note': 'Credit note',
+	'models.transactions.fields.debit_note': 'Debit note',
 	'models.transactions.fields.original_invoice': 'Original invoice',
 	'reports.credit.releases': 'Credit releases',
 	'reports.credit.releases_scope':
@@ -2156,5 +2183,16 @@ export default messages({
 		'Choose a purchase order or enter an external purchase order number.',
 	'orders.po_link.add_po': 'Add PO…',
 	'orders.po_link.remove_po': 'Remove linked PO',
-	'orders.po_link.allocated_qty_placeholder': 'Qty'
+	'orders.po_link.allocated_qty_placeholder': 'Qty',
+	'section.carriers': 'Logistics carriers',
+	'settings.carriers.description':
+		'Manage transport companies and fleets selectable on sales and purchase orders.',
+	'models.logistics_carriers.label': 'Logistics carriers',
+	'models.logistics_carriers.singular': 'Logistics carrier',
+	'models.logistics_carriers.description':
+		'Logistics carriers and transport fleets selectable on sales and purchase orders.',
+	'models.logistics_carriers.fields.name': 'Carrier name',
+	'models.logistics_carriers.fields.active': 'Active',
+	'models.logistics_carriers.fields.notes': 'Notes',
+	'errors.carrier_name_required': 'Enter a carrier name.'
 });

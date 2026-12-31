@@ -65,10 +65,19 @@ export const partyCurrency = <C extends string>(
 export const orderLocale = (trade: Pick<OrderTrade, 'kind'> | null | undefined): 'zh' | 'en' =>
 	trade?.kind === 'foreign' ? 'en' : 'zh';
 
-/** A warehouse's Kingdee-synced address, falling back to its name when Kingdee holds no address. */
+/** A warehouse's workspace address override, else its Kingdee-synced address, falling back to its name. */
 export const warehousePlace = (
-	warehouse: { readonly name?: string | null; readonly address?: string | null } | null | undefined
+	warehouse:
+		| {
+				readonly name?: string | null;
+				readonly address?: string | null;
+				readonly address_override?: string | null;
+		  }
+		| null
+		| undefined
 ): string | null => {
+	const override = warehouse?.address_override?.trim();
+	if (override) return override;
 	const address = warehouse?.address?.trim();
 	if (address) return address;
 	const name = warehouse?.name?.trim();

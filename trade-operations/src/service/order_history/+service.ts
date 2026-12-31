@@ -74,6 +74,42 @@ export function isCommercialAmendmentField(fieldName: string): boolean {
 	return !LOGISTICS_SAFE_AMENDMENT_FIELDS.has(fieldName.trim().toLowerCase());
 }
 
+export type InvoiceDocumentKind = 'invoice' | 'credit_note' | 'debit_note';
+
+/**
+ * Classifies an invoice transaction into `'credit_note'`, `'debit_note'`, or `'invoice'`.
+ * - Negative totals or explicit `credit_note: true` are always `'credit_note'`.
+ * - Positive explicit `debit_note: true`, positive invoice-linked adjustments (`original_invoice`),
+ *   or positive price-only adjustments (`items` all have zero quantity) are `'debit_note'`.
+ */
+export function classifyInvoiceDocument(input: {
+	readonly credit_note?: boolean | null | undefined;
+	readonly debit_note?: boolean | null | undefined;
+	readonly original_invoice?: string | null | undefined;
+	readonly total?: string | null | undefined;
+	readonly items?: readonly { readonly quantity: string }[] | null | undefined;
+}): InvoiceDocumentKind {
+	const rawTotal =
+		input.total != null && input.total.trim() !== ''
+			? parseDecimalUnsafe(input.total)
+			: DECIMAL_ZERO;
+	if (input.credit_note === true || cmpDecimal(rawTotal, DECIMAL_ZERO) < 0) {
+		return 'credit_note';
+	}
+	if (cmpDecimal(rawTotal, DECIMAL_ZERO) > 0) {
+		if (input.debit_note === true) return 'debit_note';
+		if (input.original_invoice && input.original_invoice.trim() !== '') return 'debit_note';
+		const items = input.items ?? [];
+		if (
+			items.length > 0 &&
+			items.every((item) => cmpDecimal(parseDecimalUnsafe(item.quantity), DECIMAL_ZERO) === 0)
+		) {
+			return 'debit_note';
+		}
+	}
+	return 'invoice';
+}
+
 export type HistoryTransactionBase = {
 	readonly id: Id<'transactions'>;
 	readonly kind: 'delivery' | 'invoice';
@@ -89,6 +125,7 @@ export type HistoryTransactionInput =
 			readonly total: string | null;
 			readonly currency: string;
 			readonly credit_note?: boolean | null | undefined;
+			readonly debit_note?: boolean | null | undefined;
 			readonly original_invoice?: string | null | undefined;
 			readonly items: Row<'transactions'>['items'];
 	  });
@@ -126,13 +163,13 @@ export type OrderFinancialRow =
 	| {
 			readonly id: string;
 			readonly date: PlainDate | null;
-			readonly rowKind: 'invoice' | 'credit_note';
+			readonly rowKind: InvoiceDocumentKind;
 			/** Underlying Kingdee document status (`draft` = unaudited, `issued`, `void`). */
 			readonly docStatus: 'draft' | 'issued' | 'void';
 			/** How much of it is settled; a void or draft document settles nothing. */
 			readonly state: 'void' | 'draft' | 'open' | 'part' | 'settled';
 			readonly reference: string;
-			/** For credit notes, the invoice reference credited (`original_invoice`). */
+			/** For credit/debit notes, the invoice reference credited or adjusted (`original_invoice`). */
 			readonly originalInvoice: string | null;
 			readonly dueOn: PlainDate | null;
 			readonly currency: string;
@@ -156,6 +193,7 @@ export type OrderFinancialSummary = {
 	readonly hasForeignCurrency: boolean;
 	readonly invoicedGross: string;
 	readonly creditNotes: string;
+	readonly debitNotes: string;
 	readonly invoicedNet: string;
 	readonly cashSettled: string;
 	readonly offsets: string;
@@ -165,7 +203,7 @@ export type OrderFinancialSummary = {
 };
 
 /**
- * Reconciles all commercial billing (invoices + red credit notes) and settlements (receipts/payments,
+ * Reconciles all commercial billing (invoices + red credit notes + debit notes) and settlements (receipts/payments,
  * offsets, refunds) on one order into a single coherent ledger + summary strip: a row for each document with what settled
  * it inside, and one for each settlement no document here is matched to.
  * Only issued invoices and active settlements denominated in `orderCurrency` (and not linked to a
@@ -205,6 +243,7 @@ export function buildOrderFinancialLedger(input: {
 	let hasForeignCurrency = false;
 	let invoicedGross: ScaledDecimal = DECIMAL_ZERO;
 	let creditNotes: ScaledDecimal = DECIMAL_ZERO;
+	let debitNotes: ScaledDecimal = DECIMAL_ZERO;
 	let cashSettled: ScaledDecimal = DECIMAL_ZERO;
 	let offsets: ScaledDecimal = DECIMAL_ZERO;
 	let externalOffsets: ScaledDecimal = DECIMAL_ZERO;
@@ -245,14 +284,22 @@ export function buildOrderFinancialLedger(input: {
 	for (const inv of invoices) {
 		const rawTotal =
 			'total' in inv && inv.total != null ? parseDecimalUnsafe(inv.total) : DECIMAL_ZERO;
-		const isCreditNote =
-			('credit_note' in inv && inv.credit_note === true) || cmpDecimal(rawTotal, DECIMAL_ZERO) < 0;
-		const total =
-			isCreditNote && cmpDecimal(rawTotal, DECIMAL_ZERO) > 0 ? negDecimal(rawTotal) : rawTotal;
+		const items = ('items' in inv && inv.items) || [];
 		const originalInvoice =
 			'original_invoice' in inv && inv.original_invoice?.trim()
 				? inv.original_invoice.trim()
 				: null;
+		const rowKind = classifyInvoiceDocument({
+			credit_note: 'credit_note' in inv ? inv.credit_note : undefined,
+			debit_note: 'debit_note' in inv ? inv.debit_note : undefined,
+			original_invoice: originalInvoice,
+			total: 'total' in inv ? inv.total : null,
+			items
+		});
+		const isCreditNote = rowKind === 'credit_note';
+		const isDebitNote = rowKind === 'debit_note';
+		const total =
+			isCreditNote && cmpDecimal(rawTotal, DECIMAL_ZERO) > 0 ? negDecimal(rawTotal) : rawTotal;
 		const rowCurrency = txCurrency(inv) ?? input.orderCurrency;
 		if (inv.status === 'issued') {
 			if (rowCurrency !== input.orderCurrency) {
@@ -267,6 +314,8 @@ export function buildOrderFinancialLedger(input: {
 						addDecimal(creditNoteBudgetByRef.get(ref) ?? DECIMAL_ZERO, absCn)
 					);
 				}
+			} else if (isDebitNote) {
+				debitNotes = addDecimal(debitNotes, total);
 			} else {
 				invoicedGross = addDecimal(invoicedGross, total);
 			}
@@ -276,7 +325,7 @@ export function buildOrderFinancialLedger(input: {
 		rows.push({
 			id: `inv:${inv.id}`,
 			date: inv.issued_on,
-			rowKind: isCreditNote ? 'credit_note' : 'invoice',
+			rowKind,
 			docStatus: inv.status,
 			state:
 				inv.status === 'draft'
@@ -298,7 +347,7 @@ export function buildOrderFinancialLedger(input: {
 			currency: rowCurrency,
 			amount: fmt(total, rowCurrency),
 			open: invOpen !== null ? fmt(invOpen, rowCurrency) : null,
-			items: ('items' in inv && inv.items) || [],
+			items,
 			settledBy: settlementsOf(inv.id)
 		});
 	}
@@ -334,7 +383,7 @@ export function buildOrderFinancialLedger(input: {
 
 	rows.sort(newestFirst);
 
-	const invoicedNet = subDecimal(invoicedGross, creditNotes);
+	const invoicedNet = subDecimal(addDecimal(invoicedGross, debitNotes), creditNotes);
 	const totalSettled = addDecimal(subDecimal(cashSettled, refunds), externalOffsets);
 	const openBalance = subDecimal(invoicedNet, totalSettled);
 
@@ -344,6 +393,7 @@ export function buildOrderFinancialLedger(input: {
 			hasForeignCurrency,
 			invoicedGross: fmt(invoicedGross),
 			creditNotes: fmt(creditNotes),
+			debitNotes: fmt(debitNotes),
 			invoicedNet: fmt(invoicedNet),
 			cashSettled: fmt(cashSettled),
 			offsets: fmt(offsets),

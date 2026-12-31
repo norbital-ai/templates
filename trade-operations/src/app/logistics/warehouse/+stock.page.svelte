@@ -332,6 +332,9 @@
 		{/snippet}
 	</Table>{/snippet}
 
+{#snippet warehouseAddressCell({ row }: { row: Record<string, unknown> })}
+	{String(row['address_override'] || row['address'] || '—')}
+{/snippet}
 {#snippet warehouseRegionCell({ row }: { row: Record<string, unknown> })}
 	{String(row['group_name'] || row['group_code'] || '—')}
 {/snippet}
@@ -341,7 +344,11 @@
 		columns={[
 			'source_number',
 			'name',
-			'address',
+			{
+				field: 'address',
+				label: ctx.t('models.warehouses.fields.address'),
+				cell: warehouseAddressCell
+			},
 			{
 				field: 'group_name',
 				label: ctx.t('models.warehouses.fields.group_code'),

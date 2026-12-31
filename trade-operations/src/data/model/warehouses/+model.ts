@@ -14,6 +14,11 @@ export default model('warehouses', {
 			kind: 'text',
 			optional: true
 		},
+		// workspace-local address override (never touched by Kingdee sync; used when Kingdee has no warehouse address)
+		address_override: {
+			kind: 'text',
+			optional: true
+		},
 		group_code: {
 			kind: 'text',
 			optional: true

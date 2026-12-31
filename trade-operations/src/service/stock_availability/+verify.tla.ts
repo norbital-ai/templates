@@ -87,6 +87,7 @@ export function freshnessLiveAndReadBuildersSound() {
 					source_number: 'WH-1',
 					name: 'East Hub',
 					address: null,
+					address_override: null,
 					group_code: 'EAST',
 					group_name: 'East',
 					active: true,

@@ -224,6 +224,26 @@ export default model('orders', {
 			kind: 'bool',
 			default: false
 		},
+		// Settlement instrument (付款方式): wire transfer, acceptance draft, or combination
+		payment_method: {
+			kind: 'enum',
+			values: ['wire_transfer', 'acceptance', 'wire_and_acceptance', 'wire_or_acceptance'],
+			optional: true
+		},
+		// Sales order documentation source: our sales contract vs customer's purchase order (客户PO)
+		order_source: {
+			kind: 'enum',
+			values: ['sales_contract', 'customer_po'],
+			optional: true
+		},
+		// Customer PO files uploaded directly on the order when documented by customer PO
+		customer_po_files: {
+			kind: 'file',
+			accept: ['application/pdf', 'image/jpeg', 'image/png'],
+			max: '20MiB',
+			many: true,
+			optional: true
+		},
 		// Kingdee's settlement method (结算方式), written to the SO or PO
 		payment_terms: {
 			kind: 'ref',
@@ -259,7 +279,13 @@ export default model('orders', {
 			kind: 'text',
 			optional: true
 		},
-		// workspace-local logistics & settlement charges (in ledger base currency, e.g. CNY; never written to Kingdee)
+		// workspace-local logistics carrier & charges (never written to Kingdee)
+		logistics_carrier: {
+			kind: 'ref',
+			to: 'logistics_carriers',
+			optional: true,
+			where: { active: { eq: true } }
+		},
 		logistics_fee: { kind: 'decimal', scale: 2, min: 0, optional: true },
 		other_freight: { kind: 'decimal', scale: 2, min: 0, optional: true },
 		acceptance_discount_fee: { kind: 'decimal', scale: 2, min: 0, optional: true },
@@ -341,7 +367,8 @@ export default model('orders', {
 			ledger: { fields: ['name', 'state', 'status'] },
 			payment_terms: { fields: ['code', 'name', 'active'] },
 			contact: { fields: ['name', 'phone', 'email'] },
-			warehouse: { fields: ['name', 'address', 'group_code'] },
+			warehouse: { fields: ['name', 'address', 'address_override', 'group_code'] },
+			logistics_carrier: { fields: ['name'] },
 			groups: { fields: 'all' },
 			// documents print each product's code, brand, origin and line packaging
 			lines: {
@@ -578,6 +605,8 @@ export default model('orders', {
 					'reference',
 					'status',
 					'credit_note',
+					'debit_note',
+					'original_invoice',
 					'issued_on',
 					'due_on',
 					'total',
@@ -627,6 +656,8 @@ export default model('orders', {
 				'ordered_on',
 				'estimated_delivery_date',
 				'tax_inclusive',
+				'payment_method',
+				'order_source',
 				'trade',
 				'party_order_no',
 				'delivery_address',
@@ -678,7 +709,10 @@ export default model('orders', {
 		// the lines of some Kingdee orders by their numbers there, how each amount splits into net and tax, and whose they are
 		kingdee_lines: {
 			fields: ['direction', 'ledger', 'kingdee_fid', 'owner_name'],
-			lines: { fields: ['source_entry_id', 'product_name', 'unit', 'net', 'tax'] }
+			lines: {
+				fields: ['source_entry_id', 'product_name', 'unit', 'net', 'tax'],
+				product: { fields: ['external_code'] }
+			}
 		},
 		// an order as the sync compares it with Kingdee and sends it
 		kingdee: {
@@ -772,7 +806,8 @@ export default model('orders', {
 				packaging: { fields: ['name'] }
 			},
 			transactions: { fields: logisticsDocument },
-			warehouse: { fields: ['name', 'address'] }
+			warehouse: { fields: ['name', 'address', 'address_override'] },
+			logistics_carrier: { fields: ['name'] }
 		}
 	},
 	constraints: {
@@ -791,7 +826,9 @@ export default model('orders', {
 		// each line prices itself in its own `create.transform`, after this one
 		fields: [
 			...terms,
+			'customer_po_files',
 			'internal_memo',
+			'logistics_carrier',
 			'logistics_fee',
 			'other_freight',
 			'acceptance_discount_fee',
@@ -916,7 +953,9 @@ export default model('orders', {
 		// the last three are the transform's own; the Kingdee read writes them for an SO that moves customer or arrives
 		fields: [
 			...terms,
+			'customer_po_files',
 			'internal_memo',
+			'logistics_carrier',
 			'logistics_fee',
 			'other_freight',
 			'acceptance_discount_fee',

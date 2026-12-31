@@ -141,7 +141,9 @@ export function orderCreatesAndConfirmReadsSound() {
 				address: '10 Harbor Rd'
 			}
 		],
-		warehouses: [{ id: whId, source: ledger, name: 'South WH', address: 'South Park' }],
+		warehouses: [
+			{ id: whId, source: ledger, name: 'South WH', address: 'South Park', address_override: null }
+		],
 		contacts: [
 			{ id: contactId, party: partyId, primary: true },
 			{ id: foreignContactId, party: otherPartyId, primary: true }

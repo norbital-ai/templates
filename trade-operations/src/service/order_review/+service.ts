@@ -23,6 +23,7 @@ export const everyRecord = {
 	contacts: readWithHistory,
 	settlements: { read: true },
 	packagings: { read: true },
+	logistics_carriers: { read: true },
 	brands: { read: true },
 	brand_assignments: { read: true },
 	products: { read: true },
@@ -200,6 +201,7 @@ export const logisticsOrder = [
 	'party_order_no',
 	'trade',
 	'logistics_handler',
+	'logistics_carrier',
 	'logistics_fee',
 	'other_freight',
 	'kingdee'

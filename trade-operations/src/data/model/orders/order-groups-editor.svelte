@@ -1354,6 +1354,13 @@
 							align: 'end' as const,
 							cell: unitPriceCell
 						},
+						{
+							key: 'total',
+							label: head('total'),
+							width: 138,
+							align: 'end' as const,
+							cell: totalCell
+						},
 						...(shown.floored
 							? [
 									{
@@ -1388,13 +1395,6 @@
 							width: wide('tax_rate') ? 92 : 64,
 							align: 'end' as const,
 							cell: taxRateCell
-						},
-						{
-							key: 'total',
-							label: head('total'),
-							width: 138,
-							align: 'end' as const,
-							cell: totalCell
 						}
 					]
 				: []),

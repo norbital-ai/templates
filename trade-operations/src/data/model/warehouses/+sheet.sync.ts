@@ -16,7 +16,7 @@ export default sync('warehouses', 'sheet', {
 			external_code: warehouse.external_code,
 			source_number: warehouse.source_number ?? '',
 			name: warehouse.name,
-			address: warehouse.address ?? '',
+			address: warehouse.address_override?.trim() || warehouse.address || '',
 			group_code: warehouse.group_code ?? '',
 			active: warehouse.active
 		}));

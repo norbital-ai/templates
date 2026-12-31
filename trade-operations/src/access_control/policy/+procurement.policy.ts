@@ -51,6 +51,7 @@ export default policy({
 		parties: { read: true },
 		settlements: { read: true },
 		packagings: { read: true },
+		logistics_carriers: { read: true },
 		brands: { read: true },
 		brand_assignments: { read: true },
 		products: { read: true },

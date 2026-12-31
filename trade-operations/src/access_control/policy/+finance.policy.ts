@@ -55,6 +55,7 @@ export default policy({
 		},
 		settlements: { read: true },
 		packagings: { read: true },
+		logistics_carriers: { read: true },
 		brands: { read: true },
 		brand_assignments: { read: true },
 		products: { read: true },
@@ -85,6 +86,7 @@ export default policy({
 			queries: { ledger: {} },
 			update: {
 				fields: [
+					'logistics_carrier',
 					'logistics_fee',
 					'other_freight',
 					'acceptance_discount_fee',

@@ -183,6 +183,8 @@ export function orderHeaderFactsAndUpdateEffectEventsSound() {
 		estimated_delivery_date: null,
 		currency: 'CNY',
 		tax_inclusive: true,
+		payment_method: null,
+		order_source: null,
 		payment_terms: null,
 		payment_time: null,
 		trade: { kind: 'domestic' },

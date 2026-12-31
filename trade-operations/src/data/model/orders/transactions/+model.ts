@@ -32,8 +32,9 @@ export default model('transactions', {
 		issued_on: { kind: 'date', optional: true },
 		due_on: { kind: 'date', optional: true },
 		total: { kind: 'money', currency: 'currency', optional: true },
-		// red-ink credit note (`FROB = -1` in Kingdee) and the invoice number it credits
+		// red-ink credit note (`FROB = -1` in Kingdee), upward debit/adjustment note, and the invoice number referenced
 		credit_note: { kind: 'bool', default: false },
+		debit_note: { kind: 'bool', default: false },
 		original_invoice: { kind: 'text', optional: true },
 		// the Kingdee employee who sold it, on an invoice: whose commission it is, whoever holds the order since
 		employee: { kind: 'text', hidden: true, optional: true },
@@ -62,6 +63,7 @@ export default model('transactions', {
 				'currency',
 				'total',
 				'credit_note',
+				'debit_note',
 				'original_invoice',
 				'items'
 			],

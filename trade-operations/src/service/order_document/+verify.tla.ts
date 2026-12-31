@@ -5,6 +5,7 @@ import type { Terms } from '../commercial/+service.js';
 import {
 	batchDates,
 	buildPrintValues,
+	formatPaymentMethod,
 	prepareOrderDocument,
 	printAmounts,
 	renderPrintLayoutHtml,
@@ -214,6 +215,12 @@ export function orderDocumentRulesSound() {
 		return false;
 	}
 
+	if (
+		formatPaymentMethod('wire_transfer', 'zh') !== '电汇' ||
+		formatPaymentMethod('wire_or_acceptance', 'en') !== 'Wire transfer or acceptance' ||
+		formatPaymentMethod(null, 'zh') !== ''
+	)
+		return false;
 	const prepared = prepareOrderDocument(
 		{
 			orders: {
@@ -237,6 +244,8 @@ export function orderDocumentRulesSound() {
 						ordered_on: orderedOn,
 						estimated_delivery_date: delivery1,
 						tax_inclusive: taxInclusive,
+						payment_method: 'wire_transfer',
+						order_source: 'sales_contract',
 						trade,
 						party_order_no: 'PO-9',
 						delivery_address: 'Port',

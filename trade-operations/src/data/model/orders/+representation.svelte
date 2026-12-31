@@ -168,6 +168,9 @@
 	const orderFilesCreateCtx = $derived(
 		ctx.with({ query: { order_files: 'default' }, create: ['order_files'] })
 	);
+	const canCreateCarrier = $derived(ctx.with({ create: ['logistics_carriers'] }) !== null);
+	const orderSources = ['sales_contract', 'customer_po'] as const;
+	type OrderSource = (typeof orderSources)[number];
 	const releasesCommercialCtx = $derived(
 		ctx.for(
 			'manager',
@@ -437,6 +440,7 @@
 	const ledgerDateKind: Kind = { kind: 'date', optional: true };
 	const ledgerExtra = {
 		creditNotes: 'component.order_ledger_credits',
+		debitNotes: 'component.order_ledger_debits',
 		offsets: 'component.order_ledger_offsets',
 		refunds: 'component.order_ledger_refunds'
 	} as const;
@@ -489,6 +493,11 @@
 	let pickedChoice = $state<OrderTrade['kind'] | null>(
 		view.mode === 'create' ? (view.values.trade?.kind ?? null) : null
 	);
+	let pickedOrderSource = $state<OrderSource>(
+		view.mode === 'create' && view.values.order_source === 'customer_po'
+			? 'customer_po'
+			: 'sales_contract'
+	);
 	let clearedChoice = $state(false);
 	const choice = $derived<OrderTrade['kind'] | null>(
 		clearedChoice ? pickedChoice : (pickedChoice ?? restoredTradeKind)
@@ -497,9 +506,11 @@
 	const creationValues = $derived.by(() => {
 		if (view.mode !== 'create') return {};
 		const supplied = { ...preset, ...view.values };
+		const createDir = supplied.direction;
 		return {
 			ordered_on: day.today,
 			...(ctx.actor?.kind === 'member' && isOwner(ctx.actor.id) ? { owner: ctx.actor.id } : {}),
+			...(createDir === 'sales' ? { order_source: pickedOrderSource } : {}),
 			...supplied,
 			...(choice ? tradeStart(choice, supplied) : {})
 		};
@@ -768,8 +779,36 @@
 			}
 		);
 	}
+	let pickedWarehouse = $state<{ readonly id: Id<'warehouses'>; readonly name: string } | null>(
+		null
+	);
+	const initialWarehouseId = $derived<Id<'warehouses'> | null>(
+		view.mode !== 'create'
+			? view.record.warehouse
+			: (view.values.warehouse ?? preset.warehouse ?? null)
+	);
+	const activeWarehouseRead = $derived(
+		initialWarehouseId !== null && pickedWarehouse?.id !== initialWarehouseId
+			? ctx.query.warehouses({
+					name: 'row',
+					where: { id: { eq: initialWarehouseId } },
+					limit: 1
+				})
+			: null
+	);
+	const warehouseLabelOf = (form: FormState): string | null => {
+		const whId = form.id<'warehouses'>('warehouse');
+		if (!whId) return null;
+		if (pickedWarehouse && pickedWarehouse.id === whId) return pickedWarehouse.name;
+		const loaded = activeWarehouseRead?.current?.rows[0];
+		if (loaded && loaded.id === whId) return loaded.name;
+		return (
+			reservationStockRead?.current?.answer.warehouses.rows.find((w) => w.id === whId)?.name ?? null
+		);
+	};
 	function pickWarehouse(form: FormState, field: FieldEditor, next: Id<'warehouses'> | null) {
 		const before = form.id<'warehouses'>('warehouse');
+		if (next === null) pickedWarehouse = null;
 		field.on_change(next);
 		if (mode.kind !== 'commercial') return;
 		const commercialCtx = mode.ctx;
@@ -804,6 +843,8 @@
 				{ concurrency: 'unbounded' }
 			),
 			(answer) => {
+				const nextWh = answer.warehouses.rows.find((row) => row.id === next);
+				if (next && nextWh) pickedWarehouse = { id: next, name: nextWh.name };
 				const place = (w: Id<'warehouses'> | null) =>
 					warehousePlace(answer.warehouses.rows.find((row) => row.id === w));
 				const partyAddress = answer.parties.rows[0]?.address ?? null;
@@ -1421,6 +1462,19 @@
 		on_change={(next) => pickPaymentTerms(form, field, next)}
 	/>
 {/snippet}
+{#snippet carrierPicker(form: FormState, field: FieldEditor)}
+	<Picker
+		{ctx}
+		of="logistics_carriers"
+		id={field.id}
+		value={form.id<'logistics_carriers'>('logistics_carrier')}
+		where={{ active: { eq: true } }}
+		inline_create={canCreateCarrier ? { field: 'name' } : undefined}
+		disabled={field.disabled}
+		invalid={Boolean(field.error)}
+		on_change={field.on_change}
+	/>
+{/snippet}
 {#snippet contactPicker(form: FormState, field: FieldEditor)}
 	{@const party = form.id<'parties'>('party')}
 	<Picker
@@ -1706,14 +1760,20 @@
 			{/snippet}
 		</Table>{/if}{/snippet}
 {#snippet ledgerKind(kind: LedgerRow['rowKind'])}
+	{@const side =
+		view.mode !== 'create' && view.record.direction === 'purchasing' ? 'purchasing' : 'sales'}
 	<Badge
 		variant={kind === 'credit_note' || kind === 'refund'
 			? 'warning'
-			: kind === 'offset'
+			: kind === 'debit_note' || kind === 'offset'
 				? 'info'
 				: 'outline'}
 	>
-		{ctx.t(`component.order_ledger_kind_${kind}`)}
+		{ctx.t(
+			kind === 'invoice' || kind === 'credit_note' || kind === 'debit_note'
+				? (`component.order_ledger_kind_${side}_${kind}` as const)
+				: (`component.order_ledger_kind_${kind}` as const)
+		)}
 	</Badge>
 {/snippet}
 {#snippet ledgerTypeCell({ row }: { field: string; row: LedgerRow })}
@@ -1722,9 +1782,14 @@
 {#snippet ledgerRefCell({ row }: { field: string; row: LedgerRow })}
 	<Stack gap="none">
 		<span class="font-medium">{row.reference}</span>
-		{#if row.rowKind === 'credit_note' && row.originalInvoice}
+		{#if (row.rowKind === 'credit_note' || row.rowKind === 'debit_note') && row.originalInvoice}
 			<span class="text-xs text-muted-foreground">
-				{ctx.t('component.order_ledger_credits_ref', { invoice: row.originalInvoice })}
+				{ctx.t(
+					row.rowKind === 'credit_note'
+						? 'component.order_ledger_credits_ref'
+						: 'component.order_ledger_debits_ref',
+					{ invoice: row.originalInvoice }
+				)}
 			</span>
 		{/if}
 	</Stack>
@@ -1733,7 +1798,9 @@
 	<span
 		class={row.rowKind === 'credit_note' || row.amount.startsWith('-')
 			? 'font-medium tabular-nums text-warning'
-			: 'tabular-nums'}
+			: row.rowKind === 'debit_note'
+				? 'font-medium tabular-nums'
+				: 'tabular-nums'}
 	>
 		{format({ kind: 'money' }, row.amount, { locale: ctx.locale, currency: row.currency })}
 	</span>
@@ -1751,7 +1818,7 @@
 		</Badge>
 	{:else}
 		<Inline align="center" gap="xs">
-			{#if row.rowKind === 'invoice' && row.docStatus !== 'issued'}
+			{#if (row.rowKind === 'invoice' || row.rowKind === 'debit_note') && row.docStatus !== 'issued'}
 				<Badge variant={row.docStatus === 'void' ? 'destructive' : 'warning'}>
 					{ctx.t(`models.transactions.fields.status.${row.docStatus}`)}
 				</Badge>
@@ -1831,10 +1898,11 @@
 									figure(ctx.t('component.order_ledger_invoiced_net'), summary.invoicedNet),
 									figure(cash, summary.cashSettled),
 									figure(ctx.t('component.order_ledger_open'), summary.openBalance),
-									...(['creditNotes', 'offsets', 'refunds'] as const).flatMap((field) =>
-										BigDecimal.isZero(BigDecimal.fromStringUnsafe(summary[field]))
-											? []
-											: [figure(ctx.t(ledgerExtra[field]), summary[field])]
+									...(['creditNotes', 'debitNotes', 'offsets', 'refunds'] as const).flatMap(
+										(field) =>
+											BigDecimal.isZero(BigDecimal.fromStringUnsafe(summary[field]))
+												? []
+												: [figure(ctx.t(ledgerExtra[field]), summary[field])]
 									)
 								]
 							}
@@ -1861,7 +1929,11 @@
 				<ListState
 					{ctx}
 					loading={financialLedgerLoading}
-					title={ctx.t('component.order_billing_empty')}
+					title={ctx.t(
+						view.mode !== 'create' && view.record.direction === 'purchasing'
+							? 'component.order_billing_empty_purchasing'
+							: 'component.order_billing_empty_sales'
+					)}
 				/>
 			{/snippet}
 		</Table>
@@ -1938,38 +2010,87 @@
 	>
 		<Form {ctx} of="orders" mode="create" values={{ ...preset, ...view.values }}>
 			{#snippet children(form)}
+				{@const createSales = (view.values.direction ?? preset.direction) === 'sales'}
 				<Stack gap="lg">
-					<p class="text-sm text-muted-foreground">{ctx.t('component.choose_order_type')}</p>
-					<Grid minimum="card" gap="md">
-						{#each kinds as kind (kind)}
-							<Bound
-								as="button"
-								type="button"
-								pad="lg"
-								class="rounded-control border border-border bg-surface-card text-start transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-ring"
-								onclick={() => {
-									if (tradeValue(form.get('trade')).kind !== kind) form.set('trade', { kind });
-									clearedChoice = false;
-									pickedChoice = kind;
-								}}
-							>
-								<Stack as="span" gap="md">
-									<Inline as="span" align="center">
-										<span class="rounded-control bg-surface-muted p-2">
-											<Icon
-												name={kind === 'domestic' ? 'lucide:truck' : 'lucide:globe'}
-												class="size-5"
-											/>
-										</span>
-									</Inline>
-									<Stack as="span" gap="xs">
-										<span class="text-heading">{ctx.t(`component.order_${kind}`)}</span>
-										<span class="text-meta">{ctx.t(`component.order_${kind}_description`)}</span>
+					{#if createSales}
+						<Stack gap="xs">
+							<p class="text-sm text-muted-foreground">{ctx.t('component.choose_order_source')}</p>
+							<Grid minimum="card" gap="md">
+								{#each orderSources as source (source)}
+									{@const selected = pickedOrderSource === source}
+									<Bound
+										as="button"
+										type="button"
+										pad="md"
+										aria-pressed={selected}
+										class={selected
+											? 'rounded-control border border-brand bg-brand/5 text-start transition-colors focus-visible:outline-2 focus-visible:outline-ring'
+											: 'rounded-control border border-border bg-surface-card text-start transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-ring'}
+										onclick={() => {
+											pickedOrderSource = source;
+										}}
+									>
+										<Inline as="span" align="center" gap="sm">
+											<span
+												class={selected
+													? 'rounded-control bg-brand/15 p-2 text-brand'
+													: 'rounded-control bg-surface-muted p-2 text-muted-foreground'}
+											>
+												<Icon
+													name={source === 'customer_po'
+														? 'lucide:file-up'
+														: 'lucide:file-signature'}
+													class="size-4"
+												/>
+											</span>
+											<Stack as="span" gap="none">
+												<span class="text-sm font-medium">
+													{ctx.t(`models.orders.fields.order_source.${source}`)}
+												</span>
+												<span class="text-meta">
+													{ctx.t(`component.order_source_${source}_hint`)}
+												</span>
+											</Stack>
+										</Inline>
+									</Bound>
+								{/each}
+							</Grid>
+						</Stack>
+					{/if}
+					<Stack gap="xs">
+						<p class="text-sm text-muted-foreground">{ctx.t('component.choose_order_type')}</p>
+						<Grid minimum="card" gap="md">
+							{#each kinds as kind (kind)}
+								<Bound
+									as="button"
+									type="button"
+									pad="lg"
+									class="rounded-control border border-border bg-surface-card text-start transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-ring"
+									onclick={() => {
+										if (tradeValue(form.get('trade')).kind !== kind) form.set('trade', { kind });
+										if (createSales) form.set('order_source', pickedOrderSource);
+										clearedChoice = false;
+										pickedChoice = kind;
+									}}
+								>
+									<Stack as="span" gap="md">
+										<Inline as="span" align="center">
+											<span class="rounded-control bg-surface-muted p-2">
+												<Icon
+													name={kind === 'domestic' ? 'lucide:truck' : 'lucide:globe'}
+													class="size-5"
+												/>
+											</span>
+										</Inline>
+										<Stack as="span" gap="xs">
+											<span class="text-heading">{ctx.t(`component.order_${kind}`)}</span>
+											<span class="text-meta">{ctx.t(`component.order_${kind}_description`)}</span>
+										</Stack>
 									</Stack>
-								</Stack>
-							</Bound>
-						{/each}
-					</Grid>
+								</Bound>
+							{/each}
+						</Grid>
+					</Stack>
 				</Stack>
 			{/snippet}
 		</Form>
@@ -1989,7 +2110,9 @@
 			if (view.mode === 'create' && (o.kind === 'committed' || o.kind === 'pending_approval')) {
 				clearedChoice = true;
 				pickedChoice = null;
+				pickedOrderSource = 'sales_contract';
 				partyPick = null;
+				pickedWarehouse = null;
 			}
 		}}
 		{...locked && effectiveLock ? { lock: ctx.t(effectiveLock) } : {}}
@@ -2004,11 +2127,15 @@
 				...(commercial ? ['total'] : []),
 				'ordered_on',
 				'estimated_delivery_date',
+				'logistics_carrier',
 				'logistics_fee',
 				'other_freight',
 				...(commercial
 					? [
 							'currency',
+							'payment_method',
+							'order_source',
+							'customer_po_files',
 							'payment_terms',
 							'payment_time',
 							'trade',
@@ -2183,6 +2310,10 @@
 								<Field {ctx} name="payment_time" help={ctx.t('component.payment_time_help')} />
 								<Field {ctx} name="currency" readonly={!changeable} />
 								<Field {ctx} name="tax_inclusive" readonly={!changeable} />
+								<Field {ctx} name="payment_method" readonly={!changeable} />
+								{#if isSalesOrder}
+									<Field {ctx} name="order_source" readonly={!changeable} />
+								{/if}
 								<!-- a new order's type was chosen before the form, and its heading changes it -->
 								{#if view.mode !== 'create'}{@render orderTypeField(form)}{/if}
 								{#if tradeData.kind === 'foreign'}
@@ -2217,6 +2348,10 @@
 											</Inline>
 										{/if}
 									</FieldControl>
+								{/if}
+								{@const existingPoFiles = form.get('customer_po_files')}
+								{#if isSalesOrder && (form.get('order_source') === 'customer_po' || (Array.isArray(existingPoFiles) && existingPoFiles.length > 0))}
+									<Field {ctx} name="customer_po_files" wide />
 								{/if}
 								<Field {ctx} name="delivery_address" wide readonly={!changeable} />
 								<Field {ctx} name="contract_remarks" wide />
@@ -2286,8 +2421,15 @@
 					>
 						{#snippet children(book)}
 							{#snippet linesActions()}
+								{@const currentWarehouseLabel = warehouseLabelOf(form)}
 								<!-- no taller than the heading it stands on, so nothing below moves when it comes or goes -->
 								<div class="flex h-5 items-center gap-2">
+									{#if currentWarehouseLabel}
+										<Badge variant="outline" class="gap-1">
+											<Icon name="lucide:warehouse" class="size-3 shrink-0" />
+											{currentWarehouseLabel}
+										</Badge>
+									{/if}
 									{@render problems(form, book)}
 									{#if fulfillmentSummary}
 										<Badge
@@ -2317,8 +2459,21 @@
 					{@const showDiscountFee = commercial && isSalesOrder}
 					{@const showEstFx =
 						commercial && !isSalesOrder && form.get('currency') !== workspaceCurrency}
+					{@const chargesWarehouseLabel = warehouseLabelOf(form)}
 					<Section name="charges" icon="lucide:wallet" title={ctx.t('section.charges')}>
 						<Grid gap="md" minimum="compact">
+							<Field {ctx} name="logistics_carrier">
+								{#snippet editor(field)}{@render carrierPicker(form, field)}{/snippet}
+							</Field>
+							<FieldControl
+								id="order-charges-warehouse"
+								label={ctx.t('models.orders.fields.warehouse')}
+								readonly
+							>
+								<span class={chargesWarehouseLabel ? 'text-sm' : 'text-sm text-muted-foreground'}>
+									{chargesWarehouseLabel ?? '—'}
+								</span>
+							</FieldControl>
 							<Field {ctx} name="logistics_fee" />
 							<Field {ctx} name="other_freight" />
 							{#if showDiscountFee}

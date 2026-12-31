@@ -18,6 +18,7 @@ import {
 	type ScaledDecimal
 } from '@norbital-ai/fuselage/pure';
 import { currencyDigits, qtyToDisplay, shownPrice } from '../quantities/+service.js';
+import { classifyInvoiceDocument } from '../order_history/+service.js';
 import { resolvePurchaseLinkInfo, type PurchaseLinkLineInput } from '../purchase_link/+service.js';
 
 const compareAscii = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -48,6 +49,7 @@ export type InvoiceTransactionInput = {
 	readonly reference: string;
 	readonly status: 'draft' | 'issued' | 'void';
 	readonly credit_note?: boolean | null | undefined;
+	readonly debit_note?: boolean | null | undefined;
 	readonly original_invoice?: string | null | undefined;
 	readonly issued_on: PlainDate | null;
 	readonly due_on: PlainDate | null;
@@ -279,6 +281,7 @@ export type InvoiceReportRow = {
 	readonly $id: Id<'transactions'>;
 	readonly reference: string;
 	readonly creditNote: boolean;
+	readonly debitNote: boolean;
 	readonly originalInvoice: string | null;
 	readonly direction: 'sales' | 'purchasing';
 	readonly orderId: Id<'orders'> | null;
@@ -614,10 +617,18 @@ export function buildInvoiceReport(args: {
 		const currency = tx.currency || tx.order?.currency || 'CNY';
 		const digits = currencyDigits(currency);
 		const rawTotal = dec(tx.total);
-		const creditNote = tx.credit_note === true || cmpDecimal(rawTotal, DECIMAL_ZERO) < 0;
+		const originalInvoice = tx.original_invoice?.trim() ? tx.original_invoice.trim() : null;
+		const docKind = classifyInvoiceDocument({
+			credit_note: tx.credit_note,
+			debit_note: tx.debit_note,
+			original_invoice: originalInvoice,
+			total: tx.total,
+			items: tx.items
+		});
+		const creditNote = docKind === 'credit_note';
+		const debitNote = docKind === 'debit_note';
 		const totalDec =
 			creditNote && cmpDecimal(rawTotal, DECIMAL_ZERO) > 0 ? negDecimal(rawTotal) : rawTotal;
-		const originalInvoice = tx.original_invoice?.trim() ? tx.original_invoice.trim() : null;
 		const settledRaw = sums.get(tx.id) ?? DECIMAL_ZERO;
 		const settledDec = cmpDecimal(settledRaw, DECIMAL_ZERO) < 0 ? DECIMAL_ZERO : settledRaw;
 		const rawOpen =
@@ -672,6 +683,7 @@ export function buildInvoiceReport(args: {
 			$id: tx.id,
 			reference: tx.reference,
 			creditNote,
+			debitNote,
 			originalInvoice,
 			direction,
 			orderId: tx.order?.id ?? null,
@@ -886,17 +898,28 @@ export type SalesContractOrderInput = {
 			| null
 			| undefined;
 	}[];
-	readonly transactions?: readonly {
-		readonly id?: Id<'transactions'>;
-		readonly kind: 'invoice' | 'delivery';
-		readonly reference?: string;
-		readonly status: 'draft' | 'issued' | 'void';
-		readonly credit_note?: boolean | null;
-		readonly issued_on: PlainDate | null;
-		readonly due_on?: PlainDate | null;
-		readonly total: string | null;
-		readonly items: readonly InvoiceItemInput[] | null;
-	}[];
+	readonly transactions?: readonly (
+		| {
+				readonly id?: Id<'transactions'>;
+				readonly kind: 'delivery';
+				readonly reference?: string;
+				readonly status: 'draft' | 'issued' | 'void';
+				readonly issued_on: PlainDate | null;
+				readonly total: string | null;
+				readonly items: readonly InvoiceItemInput[] | null;
+		  }
+		| {
+				readonly id?: Id<'transactions'>;
+				readonly kind: 'invoice';
+				readonly reference?: string;
+				readonly status: 'draft' | 'issued' | 'void';
+				readonly credit_note?: boolean | null;
+				readonly debit_note?: boolean | null;
+				readonly issued_on: PlainDate | null;
+				readonly total: string | null;
+				readonly items: readonly InvoiceItemInput[] | null;
+		  }
+	)[];
 	readonly source_payments?: readonly InvoicePaymentInput[] | undefined;
 };
 
@@ -1170,8 +1193,12 @@ export function buildSalesContractLedger(args: {
 		const validSalesFx = salesFx !== null && cmpDecimal(salesFx, DECIMAL_ZERO) > 0 ? salesFx : null;
 
 		const orderTxs = order.transactions ?? [];
-		const issuedDeliveries = orderTxs.filter((t) => t.kind === 'delivery' && t.status === 'issued');
-		const issuedInvoices = orderTxs.filter((t) => t.kind === 'invoice' && t.status === 'issued');
+		const issuedDeliveries = orderTxs.flatMap((t) =>
+			t.kind === 'delivery' && t.status === 'issued' ? [t] : []
+		);
+		const issuedInvoices = orderTxs.flatMap((t) =>
+			t.kind === 'invoice' && t.status === 'issued' ? [t] : []
+		);
 
 		// Order-level line weights for penny-conserved allocation
 		const lineTotals = order.lines.map((l) => dec(l.total));

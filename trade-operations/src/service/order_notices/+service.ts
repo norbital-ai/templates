@@ -582,6 +582,8 @@ export const ORDER_HEADER_TERMS = [
 	'estimated_delivery_date',
 	'currency',
 	'tax_inclusive',
+	'payment_method',
+	'order_source',
 	'payment_terms',
 	'payment_time',
 	'trade',
@@ -843,6 +845,8 @@ export function formatOrderHeaderFacts(
 				case 'ordered_on':
 				case 'estimated_delivery_date':
 				case 'currency':
+				case 'payment_method':
+				case 'order_source':
 				case 'party_order_no':
 				case 'payment_time':
 				case 'delivery_address':

@@ -27,9 +27,9 @@ export const bills = {
 		},
 		movement: 21,
 		invoice: 'ICSale',
-		// the VAT invoice (专用发票) and the ordinary one (普通发票), whose lines carry no amount with tax: theirs is the total
-		invoiceTypes: ['80', '86'],
-		ordinaryInvoice: 86,
+		// the VAT invoice (专用发票, 80/602) and the ordinary one (普通发票, 86/601), whose lines carry no amount with tax: theirs is the total
+		invoiceTypes: ['80', '86', '601', '602'],
+		ordinaryInvoiceTypes: ['86', '601'],
 		invoiceGross: 'line.FAllAmount',
 		settlement: { rp: 1, type: 3, source: 5 },
 		ids: { delivery: 'delivery', invoice: 'invoice', settlement: 'receipt' }
@@ -54,7 +54,7 @@ export const bills = {
 		movement: 1,
 		invoice: 'ICPurchase',
 		invoiceTypes: ['75', '76'],
-		ordinaryInvoice: 76,
+		ordinaryInvoiceTypes: ['76'],
 		// KIS leaves a purchase invoice's FAllAmount at 0
 		invoiceGross: 'line.FAmount+line.FTaxAmount',
 		settlement: { rp: 0, type: 4, source: 6 },

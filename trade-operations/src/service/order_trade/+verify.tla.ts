@@ -50,6 +50,16 @@ export function addressAndPickupRoutingSound() {
 	const wh = warehousePlace({ name: 'Hub A', address: ' 123 Port Rd ' });
 	if (wh !== '123 Port Rd' || warehousePlace({ name: 'Hub B', address: ' ' }) !== 'Hub B')
 		return false;
+	if (
+		warehousePlace({
+			name: 'Hub C',
+			address: '123 Port Rd',
+			address_override: ' 456 Custom Park '
+		}) !== '456 Custom Park'
+	)
+		return false;
+	if (warehousePlace({ name: 'Hub D', address: null, address_override: '789 Depot' }) !== '789 Depot')
+		return false;
 	const addr = defaultDeliveryAddress(direction, {
 		warehouse: wh,
 		partyAddress: '99 Buyer St',

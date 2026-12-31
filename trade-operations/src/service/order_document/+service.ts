@@ -80,6 +80,7 @@ export type PrintContext = {
 	readonly logistics_handler: string;
 	readonly party_address: string;
 	readonly party_phone: string;
+	readonly payment_method?: string;
 	/** Each delivery date with its quantity, where the order ships in several batches. */
 	readonly batch_dates: string | null;
 	readonly products: ReadonlyMap<
@@ -87,6 +88,21 @@ export type PrintContext = {
 		{ readonly brand: string; readonly brand_en: string; readonly producing_area: string }
 	>;
 };
+
+const PAYMENT_METHOD_LABEL: Readonly<
+	Record<NonNullable<Row<'orders'>['payment_method']>, { readonly en: string; readonly zh: string }>
+> = {
+	wire_transfer: { en: 'Wire transfer', zh: '电汇' },
+	acceptance: { en: 'Acceptance draft', zh: '承兑' },
+	wire_and_acceptance: { en: 'Wire transfer & acceptance', zh: '电汇和承兑' },
+	wire_or_acceptance: { en: 'Wire transfer or acceptance', zh: '电汇或承兑' }
+};
+
+/** Formats an order's optional settlement instrument (`payment_method`) in the document template's locale. */
+export const formatPaymentMethod = (
+	method: Row<'orders'>['payment_method'] | null | undefined,
+	locale: DocumentTemplate['locale']
+): string => (method ? PAYMENT_METHOD_LABEL[method][locale] : '');
 
 export type PrintLayoutResult =
 	{ readonly ok: true; readonly html: string } | { readonly ok: false; readonly message: string };
@@ -306,6 +322,7 @@ export function buildPrintValues(
 			currency: seal.currency,
 			valid_until: seal.valid_until,
 			payment_terms: seal.payment_terms,
+			payment_method: context.payment_method ?? '',
 			payment_time: seal.payment_time,
 			payment_timing: paymentTiming(seal.payment_terms),
 			shipping_terms: seal.shipping_terms,
@@ -492,6 +509,7 @@ export function prepareOrderDocument<
 			logistics_handler: (order.logistics_handler && names.get(order.logistics_handler)) ?? '',
 			party_address: order.party.address ?? '',
 			party_phone: order.party.phone ?? '',
+			payment_method: formatPaymentMethod(order.payment_method, template.locale),
 			batch_dates: batchDates(sortedGroups, order.lines, template.locale),
 			products: new Map(
 				order.lines.flatMap(({ product }) =>
