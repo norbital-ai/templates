@@ -58,7 +58,9 @@ export function addressAndPickupRoutingSound() {
 		}) !== '456 Custom Park'
 	)
 		return false;
-	if (warehousePlace({ name: 'Hub D', address: null, address_override: '789 Depot' }) !== '789 Depot')
+	if (
+		warehousePlace({ name: 'Hub D', address: null, address_override: '789 Depot' }) !== '789 Depot'
+	)
 		return false;
 	const addr = defaultDeliveryAddress(direction, {
 		warehouse: wh,

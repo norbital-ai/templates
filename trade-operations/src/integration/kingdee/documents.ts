@@ -379,11 +379,9 @@ export function documentRows(
 		const docItems = [...items.values()];
 		const totalText = kind === 'invoice' ? Decimal.text(total, currencyDigits(currency)) : null;
 		const rawCreditNote =
-			kind === 'invoice' &&
-			own.some(({ row: lineRow }) => columns(lineRow).bool('credit_note'));
+			kind === 'invoice' && own.some(({ row: lineRow }) => columns(lineRow).bool('credit_note'));
 		const rawDebitNote =
-			kind === 'invoice' &&
-			own.some(({ row: lineRow }) => columns(lineRow).bool('debit_note'));
+			kind === 'invoice' && own.some(({ row: lineRow }) => columns(lineRow).bool('debit_note'));
 		const directOriginalInvoice =
 			kind === 'invoice'
 				? (own
