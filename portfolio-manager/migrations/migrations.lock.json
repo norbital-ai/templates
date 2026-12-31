@@ -38,7 +38,8 @@
 		"0015_schema.sql": "6898b3961616d7bc2e94e91a85872ead157e29a0d32326b30309a425b08b7c49",
 		"0016_schema.sql": "8218bf60b0ebbc59ac2f878afdb694791cb7cfac690395c8f211da84414109c0",
 		"0017_schema.sql": "1b2e10df0768aa8e915c20524a80fb57c6fdc1f0927f106a63ceadb7053f569a",
-		"0001_squash_baseline_ce7a1c358779.sql": "99b055000dd727e80068aad2ab5f79940ac57c452968d54f5535a92b758834ae"
+		"0001_squash_baseline_ce7a1c358779.sql": "99b055000dd727e80068aad2ab5f79940ac57c452968d54f5535a92b758834ae",
+		"0017_squash_baseline_0476d73ef63f.sql": "1b2e10df0768aa8e915c20524a80fb57c6fdc1f0927f106a63ceadb7053f569a"
 	},
 	"squashes": [
 		{
@@ -52,6 +53,82 @@
 				}
 			],
 			"proof": "99b055000dd727e80068aad2ab5f79940ac57c452968d54f5535a92b758834ae"
+		},
+		{
+			"file": "0017_squash_baseline_0476d73ef63f.sql",
+			"checksum": "abaf148028a8aa75e9c9b4e02f98ac38676a4d61877b0e8b45a9b82808792d8c",
+			"archive": "0476d73ef63fab5e5d7d5cb3364012ac12d9dce10bbdf51eb2cff21bc9be0bb2",
+			"replaces": [
+				{
+					"name": "0001_initial.sql",
+					"checksum": "d201afb8d3c70778e9eb5375e4ef34e90c8fc370b14de6d77e5c4840f0e05ccb"
+				},
+				{
+					"name": "0002_schema.sql",
+					"checksum": "0f5297de95ffdca1eb0f3c172d53f17289dfe74a4e02099e5725246a1aaf3fa9"
+				},
+				{
+					"name": "0003_schema.sql",
+					"checksum": "baeb1866a91bef836230dc2ebe5ff5e90fe4cd3a5e5e52f697c4f4a24caa8e6d"
+				},
+				{
+					"name": "0004_schema.sql",
+					"checksum": "9a48e9866d68b28700cbbdfff709d2e89ab04bae8a37754a07871a7d5cba22bb"
+				},
+				{
+					"name": "0005_schema.sql",
+					"checksum": "6c1bef5ca855cda9dcef5ce866b3bd31e8e7b8df441eb2b765da90b14a460875"
+				},
+				{
+					"name": "0006_schema.sql",
+					"checksum": "3c832b934f413992b0c3867c2e1dc667fcf29be0b078d8f0502106c6f8af7184"
+				},
+				{
+					"name": "0007_schema.sql",
+					"checksum": "8a174804a8068fd54fa5132eb23126aba23bd50b93e2226b8181939d2055ec85"
+				},
+				{
+					"name": "0008_schema.sql",
+					"checksum": "34de4c0a1f184eb95cbee077576c2a0255fb0a91a3336184dc47c13c2124383d"
+				},
+				{
+					"name": "0009_schema.sql",
+					"checksum": "fccee9d15d4f01310c82fcc2c48536df09fb57aaf84957e343a89b0797a154b2"
+				},
+				{
+					"name": "0010_schema.sql",
+					"checksum": "d669a801c4b3260d65e0cfaf88115a6692f69a9c40be9b33665d93a7454cfa61"
+				},
+				{
+					"name": "0011_schema.sql",
+					"checksum": "f16ab34a7c0412a9ebb5497cee0eb0b45e7688d509913a63ba2a12bf77b712bc"
+				},
+				{
+					"name": "0012_schema.sql",
+					"checksum": "43ddf3050b6ab48af6108a13f495438c614286d208b2bea4b5f0bcece8b90f9f"
+				},
+				{
+					"name": "0013_runtime_functions.sql",
+					"checksum": "9482fc7d2050f4becb869a1c8d9f0b28c94fb2406e1c2f882f4ed5eb3274770e"
+				},
+				{
+					"name": "0014_schema.sql",
+					"checksum": "eaf067bea43fc0d6c3f047f5deb0fa2b24c000f50be055c7f52924ba089ddfe0"
+				},
+				{
+					"name": "0015_schema.sql",
+					"checksum": "21aae2212e6a0caa96aded4fe6c5c149cdb7c87f03f82dcca02db008841c061e"
+				},
+				{
+					"name": "0016_schema.sql",
+					"checksum": "7c3e689c9e2d48d413f26c8c0aa5d4252033b819234b787490d7b854fa6e764b"
+				},
+				{
+					"name": "0017_schema.sql",
+					"checksum": "d6b2abbd22fb512a5381e1ef34aad98def1234e4b5d45115d1d30af309d4a5d6"
+				}
+			],
+			"proof": "1b2e10df0768aa8e915c20524a80fb57c6fdc1f0927f106a63ceadb7053f569a"
 		}
 	]
 }

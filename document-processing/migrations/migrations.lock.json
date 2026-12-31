@@ -24,7 +24,8 @@
 		"0008_schema.sql": "bdccab73abdb90a4187811a3314fa4554c45476d35b38fec03b38e361227e895",
 		"0009_schema.sql": "aa57a33bfb0dba9f1e8bf24f44a181a5ddc4f224c63703a98e06cf0e731cdcb5",
 		"0010_schema.sql": "e027b9df4ec2acabded3283b6ca918feff1793f4b8e0a5fe85751109fa808045",
-		"0008_squash_baseline_08b323844361.sql": "bdccab73abdb90a4187811a3314fa4554c45476d35b38fec03b38e361227e895"
+		"0008_squash_baseline_08b323844361.sql": "bdccab73abdb90a4187811a3314fa4554c45476d35b38fec03b38e361227e895",
+		"0010_squash_baseline_324feab9616a.sql": "e027b9df4ec2acabded3283b6ca918feff1793f4b8e0a5fe85751109fa808045"
 	},
 	"squashes": [
 		{
@@ -66,6 +67,54 @@
 				}
 			],
 			"proof": "bdccab73abdb90a4187811a3314fa4554c45476d35b38fec03b38e361227e895"
+		},
+		{
+			"file": "0010_squash_baseline_324feab9616a.sql",
+			"checksum": "60f31de12573f824f5157e08dd3668c4cfaac726dae17dcdfb9f8f2c718ee56c",
+			"archive": "324feab9616ad1a5d69e3d8fbca56c48f0b310c6b80eda6f33eecb9a353ddbe0",
+			"replaces": [
+				{
+					"name": "0001_initial.sql",
+					"checksum": "a1d5ab70b9034448d44efa7a8d2d88992de533ad73fa6f3fdd623e54c7956dd5"
+				},
+				{
+					"name": "0002_schema.sql",
+					"checksum": "bf80a6a77c4a845bce00bbeb68424acf99882285ddf57d17fe92df9d8c107d3d"
+				},
+				{
+					"name": "0003_schema.sql",
+					"checksum": "696cbc76be0f1a7ca19017496f3acba6a9a7c7bd836f8c44f09de3847bc67d98"
+				},
+				{
+					"name": "0004_schema.sql",
+					"checksum": "d4ec25ab324593fa8dd47aa42e049b32934de2afac5176199b722b3b2abab4e7"
+				},
+				{
+					"name": "0005_schema.sql",
+					"checksum": "af92090465ec559c0aabf0e4c342d42721ef61f8af59c007a034f018607f2969"
+				},
+				{
+					"name": "0006_schema.sql",
+					"checksum": "3791cf32a5cca200745deda653cd49068a4cb53ea28bf0651c05b2dabae0f2e4"
+				},
+				{
+					"name": "0007_schema.sql",
+					"checksum": "94418828fda2381dd62ba3ef335a078230f568b7b4759a0a8ad0fc4f725bd278"
+				},
+				{
+					"name": "0008_schema.sql",
+					"checksum": "fe6b11fd9cc30d107a09944b69acffab0e7e82117193435447436242487e427b"
+				},
+				{
+					"name": "0009_schema.sql",
+					"checksum": "7bd94fae28b0fa9ef3163c817c0e77451efc7eaa2f024390ccddf07a7c9db008"
+				},
+				{
+					"name": "0010_schema.sql",
+					"checksum": "399e0ba60a0470f848be7924ca2eb8043f9a16c1a81956da35ea9d75fa5d1e9f"
+				}
+			],
+			"proof": "e027b9df4ec2acabded3283b6ca918feff1793f4b8e0a5fe85751109fa808045"
 		}
 	]
 }
