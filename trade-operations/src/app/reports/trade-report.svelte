@@ -383,7 +383,7 @@
 				y="net"
 				kind="bar"
 				series_styles={{ net: { label: ctx.t('reports.trade.net') } }}
-				title={`${ctx.t('reports.trade.net')} · ${main ?? ''}`}
+				title={main ? `${ctx.t('reports.trade.net')} · ${main}` : ctx.t('reports.trade.net')}
 			/>
 		</Bound>
 	</Stack>
