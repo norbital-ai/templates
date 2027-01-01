@@ -63,13 +63,13 @@
 			)
 		);
 
+	const PlainDateSchema = Schema.declare(
+		(value): value is PlainDate => typeof value === 'string' && PlainDate.parse(value) === value
+	);
 	const PeriodSchema = Schema.Struct({
 		step: Schema.Literals(periodSteps),
-		on: Schema.NullOr(
-			Schema.declare(
-				(value): value is PlainDate => typeof value === 'string' && PlainDate.parse(value) === value
-			)
-		)
+		on: Schema.NullOr(PlainDateSchema),
+		to: Schema.optional(Schema.NullOr(PlainDateSchema))
 	});
 	import {
 		orderScopes,
@@ -767,6 +767,8 @@
 					field: 'kingdee',
 					label: ctx.t('component.order_status'),
 					width: 210,
+					filterable: false,
+					sortable: false,
 					cell: orderStatusCell
 				},
 				{ field: 'open_line_count', cell: balanceCell },
@@ -779,6 +781,8 @@
 								label: ctx.t('models.order_lines.fields.purchase_order_no'),
 								width: 150,
 								hide: 'narrow' as const,
+								filterable: false,
+								sortable: false,
 								cell: poNumberCell
 							},
 							{
@@ -787,6 +791,8 @@
 								width: 136,
 								align: 'end' as const,
 								hide: 'narrow' as const,
+								filterable: false,
+								sortable: false,
 								cell: poUnitPriceCell
 							},
 							{
@@ -794,6 +800,8 @@
 								label: ctx.t('orders.po_link.date'),
 								width: 112,
 								hide: 'narrow' as const,
+								filterable: false,
+								sortable: false,
 								cell: poDateCell
 							}
 						]
@@ -832,6 +840,8 @@
 					field: 'kingdee',
 					label: ctx.t('component.order_status'),
 					width: 210,
+					filterable: false,
+					sortable: false,
 					cell: orderStatusCell
 				},
 				{ field: 'open_line_count', cell: balanceCell },
@@ -872,6 +882,8 @@
 					field: 'kingdee',
 					label: ctx.t('component.order_status'),
 					width: 210,
+					filterable: false,
+					sortable: false,
 					cell: orderStatusCell
 				},
 				{ field: 'open_line_count', cell: balanceCell },

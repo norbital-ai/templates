@@ -17,6 +17,7 @@ export default policy({
 		brands: { read: true },
 		brand_assignments: { read: true },
 		products: { read: true },
+		settlements: { read: { history: true }, update: { fields: ['archived'] } },
 		warehouses: { read: true, update: { fields: ['address_override'] } },
 		logistics_carriers: { crud: true, read: { history: true } },
 		stock_snapshots: { read: true },

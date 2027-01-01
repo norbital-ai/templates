@@ -1456,7 +1456,7 @@
 		of="settlements"
 		id={field.id}
 		value={form.id<'settlements'>('payment_terms')}
-		where={{ active: { eq: true } }}
+		where={{ active: { eq: true }, archived: { eq: false } }}
 		disabled={field.disabled}
 		invalid={Boolean(field.error)}
 		on_change={(next) => pickPaymentTerms(form, field, next)}
@@ -1923,7 +1923,14 @@
 			has_row_detail={(row) => row.items.length > 0 || row.settledBy.length > 0}
 			collapsible_detail
 			summary={billingSummary}
-			toolbar={{ title: ctx.t('section.order_billing'), new: false }}
+			toolbar={{
+				title: ctx.t(
+					view.mode !== 'create' && view.record.direction === 'purchasing'
+						? 'section.order_purchase_invoices'
+						: 'section.order_sales_invoices'
+				),
+				new: false
+			}}
 		>
 			{#snippet empty()}
 				<ListState
@@ -2182,7 +2189,11 @@
 								{
 									name: 'billing',
 									icon: 'lucide:receipt',
-									title: ctx.t('section.order_billing'),
+									title: ctx.t(
+										view.mode !== 'create' && view.record.direction === 'purchasing'
+											? 'section.order_purchase_invoices'
+											: 'section.order_sales_invoices'
+									),
 									body: billingTab
 								}
 							]

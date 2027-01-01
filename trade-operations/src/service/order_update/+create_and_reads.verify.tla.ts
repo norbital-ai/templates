@@ -29,6 +29,7 @@ type CreateCase =
 	| 'sealed_field'
 	| 'missing_warehouse'
 	| 'missing_terms'
+	| 'archived_terms'
 	| 'bad_contact'
 	| 'bad_handler';
 type ConfirmReadCase = 'refuse_sales' | 'warn_sales' | 'refuse_purchasing';
@@ -148,7 +149,9 @@ export function orderCreatesAndConfirmReadsSound() {
 			{ id: contactId, party: partyId, primary: true },
 			{ id: foreignContactId, party: otherPartyId, primary: true }
 		],
-		settlements: [{ id: settleId, name: 'Net 30' }],
+		settlements: [
+			{ id: settleId, name: 'Net 30', active: true, archived: createCase === 'archived_terms' }
+		],
 		ownerUsers: [{ id: ownerId, name: 'Alice' }],
 		products: [{ id: prodId, brand: brandId }],
 		brandAssignments: [{ brand: { id: brandId }, profile: { user_id: { id: logId } } }],
@@ -161,6 +164,8 @@ export function orderCreatesAndConfirmReadsSound() {
 		if (evaluated.ok || evaluated.key !== 'errors.warehouse_required') return false;
 	} else if (createCase === 'missing_terms') {
 		if (evaluated.ok || evaluated.key !== 'errors.payment_terms_required') return false;
+	} else if (createCase === 'archived_terms') {
+		if (evaluated.ok || evaluated.key !== 'errors.payment_terms_archived') return false;
 	} else if (createCase === 'bad_handler') {
 		if (evaluated.ok || evaluated.key !== 'errors.logistics_handler') return false;
 	} else if (createCase === 'bad_contact') {

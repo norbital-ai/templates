@@ -315,7 +315,9 @@
 	const periodName = $derived(
 		held === null
 			? 'all'
-			: held.from.slice(0, period.step === 'year' ? 4 : period.step === 'month' ? 7 : 10)
+			: period.step === 'range'
+				? `${held.from}_to_${PlainDate.addDays(held.until, -1)}`
+				: held.from.slice(0, period.step === 'year' ? 4 : period.step === 'month' ? 7 : 10)
 	);
 	const toolbar = $derived({
 		title: ctx.t(sales ? 'reports.trade.sales' : 'reports.trade.purchases'),
@@ -363,7 +365,7 @@
 			{
 				key: 'period',
 				label: ctx.t('component.period'),
-				active: period.step !== 'month' || period.on !== null,
+				active: period.step !== 'month' || period.on !== null || (period.to ?? null) !== null,
 				snippet: periodControl
 			}
 		]}
@@ -487,7 +489,7 @@
 		)}
 		{period}
 		paginate={false}
-		on_change={({ step, on }) => move({ ...period, step, on })}
+		on_change={({ step, on, to }) => move({ ...period, step, on, to })}
 	/>
 {/snippet}
 

@@ -289,6 +289,8 @@
 		{
 			field: 'kingdee',
 			label: ctx.t('component.order_status'),
+			filterable: false,
+			sortable: false,
 			cell: orderStatusCell
 		},
 		'total',
@@ -301,6 +303,8 @@
 		{
 			field: 'kingdee',
 			label: ctx.t('component.order_status'),
+			filterable: false,
+			sortable: false,
 			cell: orderStatusCell
 		},
 		'owner'

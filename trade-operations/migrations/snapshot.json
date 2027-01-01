@@ -2585,12 +2585,7 @@
 				"payment_terms": {
 					"kind": "ref",
 					"optional": true,
-					"to": "settlements",
-					"where": {
-						"active": {
-							"eq": true
-						}
-					}
+					"to": "settlements"
 				},
 				"payment_time": {
 					"kind": "date",
@@ -3085,6 +3080,10 @@
 			"fields": {
 				"active": {
 					"default": true,
+					"kind": "bool"
+				},
+				"archived": {
+					"default": false,
 					"kind": "bool"
 				},
 				"code": {

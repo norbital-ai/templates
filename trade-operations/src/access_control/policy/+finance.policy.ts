@@ -53,7 +53,7 @@ export default policy({
 			// the rest mirrors Kingdee; Finance says which partners are related parties
 			update: { fields: ['related_party'] }
 		},
-		settlements: { read: true },
+		settlements: { read: { history: true }, update: { fields: ['archived'] } },
 		packagings: { read: true },
 		logistics_carriers: { read: true },
 		brands: { read: true },

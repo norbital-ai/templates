@@ -122,6 +122,7 @@ export default messages({
 	'component.period_week': '周',
 	'component.period_month': '月',
 	'component.period_year': '年',
+	'component.period_range': '自定义日期',
 	'component.period_previous': '更早',
 	'component.period_next': '更晚',
 	'component.period_today': '今日',
@@ -1368,7 +1369,8 @@ export default messages({
 	'models.orders.fields.amendments': '变更记录',
 	'section.order_deliveries': '发货与退货',
 	'section.order_receipts': '收货与退货',
-	'section.order_billing': '开票',
+	'section.order_sales_invoices': '销售发票',
+	'section.order_purchase_invoices': '采购发票',
 	'component.order_deliveries_empty': '该订单暂无已同步的出库单或退货单',
 	'component.order_receipts_empty': '该订单暂无已同步的入库单或退货单',
 	'component.order_billing_empty_sales': '该订单暂无销售发票、红字/借项单或收款核销记录',
@@ -2119,5 +2121,16 @@ export default messages({
 	'models.logistics_carriers.fields.name': '物流公司名称',
 	'models.logistics_carriers.fields.active': '启用',
 	'models.logistics_carriers.fields.notes': '备注',
-	'errors.carrier_name_required': '请填写物流公司名称。'
+	'errors.carrier_name_required': '请填写物流公司名称。',
+	'section.settlements': '付款条件',
+	'settings.settlements.description':
+		'管理金蝶同步的付款条件（结算方式），归档历史旧选项后新订单不可再选，已有历史订单仍完整保留。',
+	'settings.settlements.scope.active': '启用中',
+	'settings.settlements.scope.archived': '已归档 / 金蝶已停用',
+	'settings.settlements.scope.all': '全部',
+	'settings.settlements.toggle_archive': '切换归档状态',
+	'models.settlements.fields.archived': '已归档',
+	'component.settlement_archived_help':
+		'归档后不会在新订单的付款条件选项中显示，但已有历史订单仍正常保留，且不会被金蝶同步覆盖。',
+	'errors.payment_terms_archived': '该付款条件已归档或已停用，请选择启用中的选项。'
 });

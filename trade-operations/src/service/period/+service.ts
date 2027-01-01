@@ -59,6 +59,11 @@ export const endOfMonth = (day: PlainDate): PlainDate => {
 const monday = (day: PlainDate): PlainDate =>
 	PlainDate.addDays(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7));
 
+const dayDiff = (from: PlainDate, to: PlainDate): number =>
+	Math.round(
+		(new Date(`${to}T00:00:00Z`).getTime() - new Date(`${from}T00:00:00Z`).getTime()) / 86_400_000
+	);
+
 /** How long a period is: a list or report steps through its days by one of these. */
 export const steps = ['day', 'week', 'month', 'year'] as const;
 export type PeriodStep = (typeof steps)[number];
@@ -80,24 +85,63 @@ export function stepRange(step: PeriodStep, on: PlainDate) {
 	}
 }
 
-/** What a period is chosen by: every day, or one of the steps. */
-export const periodSteps = ['all', ...steps] as const;
+/** What a period is chosen by: every day, a calendar step, or an inclusive custom date range. */
+export const periodSteps = ['all', ...steps, 'range'] as const;
 export type Period = {
 	readonly step: (typeof periodSteps)[number];
 	readonly on: PlainDate | null;
+	/** Inclusive end date when `step === 'range'`; ignored otherwise. */
+	readonly to?: PlainDate | null | undefined;
 };
 
 /** The period's first day and the day after its last; `null` for every day. */
-export const periodRange = ({ step, on }: Period, today: PlainDate) =>
-	step === 'all' ? null : stepRange(step, on ?? today);
+export function periodRange({ step, on, to }: Period, today: PlainDate) {
+	if (step === 'all') return null;
+	if (step === 'range') {
+		const a = on ?? today;
+		const b = to ?? a;
+		const lo = a <= b ? a : b;
+		const hi = a <= b ? b : a;
+		return { from: lo, until: PlainDate.addDays(hi, 1) };
+	}
+	return stepRange(step, on ?? today);
+}
+
+/** Transitions `period` to a new step: clearing to `all` drops any stale date, and switching to `range` seeds an inclusive span. */
+export function switchPeriodStep(period: Period, step: Period['step'], today: PlainDate): Period {
+	if (step === 'all') return { step: 'all', on: null, to: null };
+	if (step === 'range') {
+		if (period.step === 'range') {
+			const start = period.on ?? today;
+			return { step: 'range', on: start, to: period.to ?? start };
+		}
+		const held = periodRange(period, today);
+		if (held !== null)
+			return { step: 'range', on: held.from, to: PlainDate.addDays(held.until, -1) };
+		return { step: 'range', on: firstOfMonth(today), to: today };
+	}
+	return { step, on: period.step === 'all' ? null : period.on, to: null };
+}
 
 /** The period before (`-1`) or after (`1`): the one holding the day before its first, or the day after its last. */
 export function shiftPeriod(period: Period, today: PlainDate, by: -1 | 1): Period {
 	if (period.step === 'all') return period;
+	if (period.step === 'range') {
+		const held = periodRange(period, today);
+		if (held === null) return period;
+		const last = PlainDate.addDays(held.until, -1);
+		const span = dayDiff(held.from, last) + 1;
+		return {
+			step: 'range',
+			on: PlainDate.addDays(held.from, span * by),
+			to: PlainDate.addDays(last, span * by)
+		};
+	}
 	const held = stepRange(period.step, period.on ?? today);
 	return {
-		...period,
-		on: by < 0 ? stepRange(period.step, PlainDate.addDays(held.from, -1)).from : held.until
+		step: period.step,
+		on: by < 0 ? stepRange(period.step, PlainDate.addDays(held.from, -1)).from : held.until,
+		to: null
 	};
 }
 

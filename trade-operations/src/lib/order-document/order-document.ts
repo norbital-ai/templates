@@ -78,11 +78,12 @@ function renderTableDocument(
 	template: DocumentTemplate,
 	seal: Terms,
 	reference: string,
-	date: string
+	date: string,
+	paymentMethod?: string
 ): Effect.Effect<string, DocumentUnavailable> {
 	return validateDocumentTemplate(template.body).pipe(
 		Effect.map(() => {
-			const { html } = commercialDocument(seal, template.locale, reference, date);
+			const { html } = commercialDocument(seal, template.locale, reference, date, paymentMethod);
 			const values: Record<string, string> = templateValues(template, seal, reference);
 			const content = template.body
 				.split('{agreement}')
@@ -168,10 +169,22 @@ export const orderDocument = Effect.fnUntraced(function* (
 	const prepared = prepareOrderDocument(answer, id, mode);
 	if (!prepared.ok) return yield* new DocumentUnavailable({ message: prepared.message });
 	const { template, terms, reference, orderedOn, filename, stamp, letterhead, context } = prepared;
-	const agreement = commercialDocument(terms, template.locale, reference, orderedOn).text;
+	const agreement = commercialDocument(
+		terms,
+		template.locale,
+		reference,
+		orderedOn,
+		context.payment_method
+	).text;
 	const text = yield* templateBody(template, terms, reference, agreement);
 	const termsText = yield* templateBody(template, terms, reference, '');
-	const html = yield* renderTableDocument(template, terms, reference, orderedOn);
+	const html = yield* renderTableDocument(
+		template,
+		terms,
+		reference,
+		orderedOn,
+		context.payment_method
+	);
 	return {
 		title: template.title,
 		html,

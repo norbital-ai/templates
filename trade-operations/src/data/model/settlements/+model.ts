@@ -8,6 +8,8 @@ export default model('settlements', {
 		code: { kind: 'text' },
 		name: { kind: 'text' },
 		active: { kind: 'bool', default: true },
+		// Workspace-local archive toggle (never touched by Kingdee sync): hides older options from new order pickers while preserving historical orders.
+		archived: { kind: 'bool', default: false },
 		source_updated_at: { kind: 'instant' },
 		source: { kind: 'ref', to: 'sys_integration', where: { integration: { eq: 'kingdee' } } }
 	},

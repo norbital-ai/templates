@@ -244,12 +244,11 @@ export default model('orders', {
 			many: true,
 			optional: true
 		},
-		// Kingdee's settlement method (结算方式), written to the SO or PO
+		// Kingdee's settlement method (结算方式), written to the SO or PO; archived/inactive terms stay resolvable on historical orders while pickers & new writes filter them out.
 		payment_terms: {
 			kind: 'ref',
 			to: 'settlements',
-			optional: true,
-			where: { active: { eq: true } }
+			optional: true
 		},
 		// Optional payment date printed in Contract Clause 5 (`五、付款时间`); does not alter AR aging
 		payment_time: {
@@ -365,7 +364,7 @@ export default model('orders', {
 			owner: { fields: ['name'] },
 			party: { fields: 'all' },
 			ledger: { fields: ['name', 'state', 'status'] },
-			payment_terms: { fields: ['code', 'name', 'active'] },
+			payment_terms: { fields: ['code', 'name', 'active', 'archived'] },
 			contact: { fields: ['name', 'phone', 'email'] },
 			warehouse: { fields: ['name', 'address', 'address_override', 'group_code'] },
 			logistics_carrier: { fields: ['name'] },
@@ -763,7 +762,7 @@ export default model('orders', {
 				'payment_terms'
 			],
 			ledger: { fields: ['name', 'state', 'status'] },
-			payment_terms: { fields: ['code', 'name', 'active'] }
+			payment_terms: { fields: ['code', 'name', 'active', 'archived'] }
 		},
 		// an order as a notice tells of it
 		told: {
@@ -1104,8 +1103,9 @@ export default model('orders', {
 				byWarehouse,
 				contacts: contacts.rows,
 				profileOf: new Map(profiles.rows.map((row) => [row.user_id, row])),
-				termsById: new Map(
-					settlements.rows.filter((row) => row.active).map((row) => [row.id, row.code])
+				termsById: new Map(settlements.rows.map((row) => [row.id, row.code])),
+				selectableSettlements: new Set(
+					settlements.rows.filter((row) => row.active && !row.archived).map((row) => row.id)
 				),
 				settlementNameById: new Map(settlements.rows.map((row) => [row.id, row.name])),
 				movedOwnerNameById: new Map(movedOwners.rows.map((u) => [u.id, u.name])),

@@ -220,6 +220,7 @@ export default messages({
 	'component.period_week': 'Week',
 	'component.period_month': 'Month',
 	'component.period_year': 'Year',
+	'component.period_range': 'Custom range',
 	'component.period_previous': 'Earlier',
 	'component.period_next': 'Later',
 	'component.period_today': 'Today',
@@ -1402,7 +1403,8 @@ export default messages({
 	'models.orders.fields.amendments': 'Amendments',
 	'section.order_deliveries': 'Deliveries',
 	'section.order_receipts': 'Goods receipts',
-	'section.order_billing': 'Billing',
+	'section.order_sales_invoices': 'Sales invoices',
+	'section.order_purchase_invoices': 'Purchase invoices',
 	'component.order_deliveries_empty': 'No deliveries or returns synced for this order yet',
 	'component.order_receipts_empty': 'No goods receipts or returns synced for this order yet',
 	'component.order_billing_empty_sales':
@@ -2194,5 +2196,17 @@ export default messages({
 	'models.logistics_carriers.fields.name': 'Carrier name',
 	'models.logistics_carriers.fields.active': 'Active',
 	'models.logistics_carriers.fields.notes': 'Notes',
-	'errors.carrier_name_required': 'Enter a carrier name.'
+	'errors.carrier_name_required': 'Enter a carrier name.',
+	'section.settlements': 'Payment terms',
+	'settings.settlements.description':
+		'Review synced Kingdee payment terms and archive older options so they stay hidden on new orders while preserving historical orders.',
+	'settings.settlements.scope.active': 'Active',
+	'settings.settlements.scope.archived': 'Archived / Inactive',
+	'settings.settlements.scope.all': 'All',
+	'settings.settlements.toggle_archive': 'Toggle archived',
+	'models.settlements.fields.archived': 'Archived',
+	'component.settlement_archived_help':
+		'Archived terms are hidden from new order pickers without affecting existing orders or Kingdee sync.',
+	'errors.payment_terms_archived':
+		'This payment term is archived or inactive; choose an active option.'
 });
