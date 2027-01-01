@@ -16,6 +16,9 @@ export default model('settlements', {
 	queries: { default: 'all' },
 	constraints: { source_code: { unique: ['source', 'external_code'], import_key: true } },
 	indexes: { search: { text: ['name', 'code'] } },
-	create: { fields: 'all' },
-	update: { fields: 'all' }
+	// `archived` is excluded from `create` so Fuselage treats it as workspace-local rather than sync-owned.
+	create: { fields: ['external_code', 'code', 'name', 'active', 'source_updated_at', 'source'] },
+	update: {
+		fields: ['external_code', 'code', 'name', 'active', 'archived', 'source_updated_at', 'source']
+	}
 });
