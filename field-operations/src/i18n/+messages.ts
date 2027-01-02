@@ -180,6 +180,8 @@ export default messages({
 	'section.completion': 'Completion',
 	'component.match_flags': 'Flags',
 	'errors.job_not_yours': 'Only the jobs assigned to you can be updated or given photos.',
+	'errors.completed_amount_locked':
+		'The value charged cannot be changed while the job is completed. Set it back to Pending first, or ask a controller.',
 	'errors.assignment_stamped_once': 'Only an unchecked assignment is stamped checked, once.',
 	'errors.photo_already_inspected': 'Only a photo awaiting its facts or its scene is inspected.',
 	'errors.photo_inspection_state_invalid':
@@ -227,6 +229,16 @@ export default messages({
 	'app.field_ops_controller.import_left_out_row': 'Row {row}: {title} at {site} ({date})',
 	'app.field_ops_controller.focus_open': 'Open',
 	'app.field_ops_controller.focus_show_all': 'Show all',
+	'app.field_ops_controller.focus_show_map': 'Show on map',
+	'app.field_ops_controller.focus_show_board': 'Show board',
+	'app.field_ops_controller.viewing_date': 'Viewing {date}',
+	'app.field_ops_controller.open_findings_count': '{count} open',
+	'component.unassigned': 'Unassigned',
+	'component.photo_zoom_in': 'Zoom in',
+	'component.photo_zoom_out': 'Zoom out',
+	'component.photo_zoom_reset': 'Reset zoom',
+	'component.photo_open_original': 'Open original',
+	'component.photo_zoom_hint': 'Pinch or drag to inspect',
 	'component.cancel': 'Cancel',
 	'component.upload_photo_evidence': 'Upload photo evidence',
 	'component.upload_photo_evidence_description':

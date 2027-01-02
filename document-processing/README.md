@@ -22,7 +22,7 @@ Rules and lookups are deterministic, so identical values always give the same re
 
 ### Shows its evidence
 
-Source pages sit beside checks and values. Selecting a value focuses its box on the page, and selecting a box focuses its value. Reviewers can correct scalar values, add missing table lines, remove extra lines, or drag a box to mark a value on the page. Re-reading preserves person edits and marks.
+Source pages sit beside checks and values. Selecting a value focuses its box on the page, and selecting a box focuses its value. Reviewers can correct scalar values, add missing table lines, remove extra lines, or mark a value on the page by dragging a box or tapping two of its corners. Re-reading preserves person edits and marks.
 
 ### Ends in a decision
 

@@ -238,6 +238,7 @@ export type OrderUpdateRefusalKey =
 	| 'errors.line_basis_locked'
 	| 'errors.warehouse_required'
 	| 'errors.payment_terms_required'
+	| 'errors.payment_terms_archived'
 	| 'errors.logistics_handler'
 	| 'errors.order_archived'
 	| 'errors.kingdee_ended'
@@ -373,6 +374,7 @@ export function evaluateOrderUpdates<
 	readonly contacts: readonly OrderContact[];
 	readonly profileOf: ReadonlyMap<Id<'sys_user'>, OrderUpdateProfileRow>;
 	readonly termsById: ReadonlyMap<Id<'settlements'>, string>;
+	readonly selectableSettlements: ReadonlySet<Id<'settlements'>>;
 	readonly settlementNameById: ReadonlyMap<Id<'settlements'>, string>;
 	readonly movedOwnerNameById: ReadonlyMap<Id<'sys_user'>, string>;
 	readonly activeProducts: ReadonlySet<Id<'products'>>;
@@ -420,6 +422,12 @@ export function evaluateOrderUpdates<
 			return { ok: false, key: 'errors.warehouse_required', field: 'warehouse' };
 		if (input.payment_terms === null)
 			return { ok: false, key: 'errors.payment_terms_required', field: 'payment_terms' };
+		if (
+			input.payment_terms !== undefined &&
+			input.payment_terms !== old.payment_terms &&
+			!args.selectableSettlements.has(input.payment_terms)
+		)
+			return { ok: false, key: 'errors.payment_terms_archived', field: 'payment_terms' };
 		if (
 			input.logistics_handler &&
 			!logisticsStaff(args.handlers, args.teams, input.logistics_handler)
@@ -791,7 +799,10 @@ export function evaluateOrderCreates<TSet extends OrderCreateSetShape>(args: {
 		'id' | 'source' | 'name' | 'address' | 'address_override'
 	>[];
 	readonly contacts: readonly OrderContact[];
-	readonly settlements: readonly Pick<StoredRow<'settlements'>, 'id' | 'name'>[];
+	readonly settlements: readonly Pick<
+		StoredRow<'settlements'>,
+		'id' | 'name' | 'active' | 'archived'
+	>[];
 	readonly ownerUsers: readonly Pick<StoredRow<'sys_user'>, 'id' | 'name'>[];
 	readonly products: readonly Pick<StoredRow<'products'>, 'id' | 'brand'>[];
 	readonly brandAssignments: readonly OrderCreateAssignment[];
@@ -812,7 +823,7 @@ export function evaluateOrderCreates<TSet extends OrderCreateSetShape>(args: {
 			})[];
 	  }
 	| OrderUpdateRefusal {
-	const settlementNameById = new Map(args.settlements.map((s) => [s.id, s.name]));
+	const settlementById = new Map(args.settlements.map((s) => [s.id, s]));
 	const ownerNameById = new Map(args.ownerUsers.map((u) => [u.id, u.name]));
 	const brandOf = new Map(args.products.map(({ id, brand }) => [id, brand]));
 	const out: (TSet & {
@@ -828,6 +839,9 @@ export function evaluateOrderCreates<TSet extends OrderCreateSetShape>(args: {
 		if (!row.warehouse) return { ok: false, key: 'errors.warehouse_required', field: 'warehouse' };
 		if (!row.payment_terms)
 			return { ok: false, key: 'errors.payment_terms_required', field: 'payment_terms' };
+		const settlement = settlementById.get(row.payment_terms);
+		if (!settlement || !settlement.active || settlement.archived)
+			return { ok: false, key: 'errors.payment_terms_archived', field: 'payment_terms' };
 		if (row.logistics_handler && !logisticsStaff(args.handlers, args.teams, row.logistics_handler))
 			return { ok: false, key: 'errors.logistics_handler', field: 'logistics_handler' };
 		const matched = row.logistics_handler
@@ -849,7 +863,7 @@ export function evaluateOrderCreates<TSet extends OrderCreateSetShape>(args: {
 		const deliveryDefault = defaultDeliveryAddress(row.direction, {
 			warehouse: warehousePlace(warehouse),
 			partyAddress: party.address,
-			selfPickup: isSelfPickupTerms(settlementNameById.get(row.payment_terms))
+			selfPickup: isSelfPickupTerms(settlement.name)
 		});
 		out.push({
 			...set,

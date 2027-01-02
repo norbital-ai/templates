@@ -578,7 +578,7 @@ export function impact(was: Projection, becomes: Projection): readonly Impact[] 
 	});
 }
 
-// ── Delivery risks ranking (merged from `delivery-risks.ts`) ──
+// ── Delivery risks ranking ──
 
 const riskKinds = ['shortage', 'overdue_sale', 'overdue_purchase', 'details'] as const;
 

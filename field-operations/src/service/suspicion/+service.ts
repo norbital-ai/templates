@@ -133,6 +133,7 @@ export type ReviewFacts<
 		readonly scheduled_for: string;
 		readonly description: string;
 		readonly status: string;
+		readonly amount_charged?: string | null;
 		readonly summary: string | null;
 		readonly location: Point | null;
 	};

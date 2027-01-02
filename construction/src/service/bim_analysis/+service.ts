@@ -49,7 +49,7 @@ export function planAnalysisRun<PId extends string>(input: {
 }): AnalysisRunPlan<PId> {
 	const asked = input.projectId ?? null;
 	const isAutomaticTrigger = asked === null;
-	const phase: AnalysisPhase = input.phase ?? 'all';
+	const phase: AnalysisPhase = isAutomaticTrigger ? 'prepare' : (input.phase ?? 'all');
 	const ids: readonly PId[] = !isAutomaticTrigger
 		? [asked]
 		: input.trigger.kind === 'system' &&

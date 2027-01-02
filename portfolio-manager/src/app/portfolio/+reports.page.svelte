@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { AppPageContext } from '@norbital-ai/fuselage/page';
-	import { Button, SteadyLabel, Table, format, use_act } from '@norbital-ai/ui';
+	import { Button, CellOverflow, SteadyLabel, Table, format, use_act } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import { unlinked } from '../../service/market/+service.ts';
 
@@ -45,7 +45,7 @@
 {#snippet plainMarkdown({ value }: { value: string | null | undefined })}
 	{#if value != null}
 		{@const text = unlinked(value).replace(/\*\*/g, '')}
-		<span class="block max-w-md truncate" title={text}>{text}</span>
+		<CellOverflow {text}>{text}</CellOverflow>
 	{/if}
 {/snippet}
 

@@ -1,8 +1,17 @@
 <script lang="ts">
 	import type { CustomFieldView } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Button, FieldControl, Icon, Input, type Point, type UiContext } from '@norbital-ai/ui';
-	import { Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
+	import {
+		Accordion,
+		Button,
+		FieldControl,
+		Icon,
+		Input,
+		type Point,
+		type UiContext
+	} from '@norbital-ai/ui';
+	import { Cluster, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
+	import { SvelteMap } from 'svelte/reactivity';
 	import PointMap from '../../../lib/point-map.svelte';
 
 	type Vertex = NonNullable<CustomFieldView<'geofence_boundary'>['value']>[number];
@@ -23,6 +32,7 @@
 
 	let nextKey = 1;
 	let rowKeys = $state<number[]>([]);
+	const drafts = new SvelteMap<string, string>();
 	$effect(() => {
 		const targetLen = vertices.length;
 		if (rowKeys.length < targetLen) {
@@ -65,6 +75,37 @@
 		view.on_change(vertices.map((v, i) => (i === index ? { ...v, ...patch } : v)));
 	}
 
+	function draftKey(rowKey: number, axis: 'lat' | 'lng'): string {
+		return `${rowKey}:${axis}`;
+	}
+
+	function coordValue(rowKey: number, axis: 'lat' | 'lng', numeric: number): string {
+		return drafts.get(draftKey(rowKey, axis)) ?? String(numeric);
+	}
+
+	function handleCoordInput(
+		index: number,
+		rowKey: number,
+		axis: 'lat' | 'lng',
+		raw: string,
+		min: number,
+		max: number
+	): void {
+		drafts.set(draftKey(rowKey, axis), raw);
+		const normalized = raw.trim().replace(',', '.');
+		if (normalized === '' || normalized === '-' || normalized === '.' || normalized === '-.') {
+			return;
+		}
+		const n = Number(normalized);
+		if (Number.isFinite(n) && n >= min && n <= max) {
+			updateVertex(index, axis === 'lat' ? { lat: n } : { lng: n });
+		}
+	}
+
+	function clearCoordDraft(rowKey: number, axis: 'lat' | 'lng'): void {
+		drafts.delete(draftKey(rowKey, axis));
+	}
+
 	function addVertex(point: Point): void {
 		if (view.mode !== 'edit') return;
 		rowKeys = [...rowKeys, nextKey++];
@@ -82,8 +123,25 @@
 
 	function removeVertex(index: number): void {
 		if (view.mode !== 'edit') return;
+		const key = rowKeys[index];
+		if (key !== undefined) {
+			drafts.delete(draftKey(key, 'lat'));
+			drafts.delete(draftKey(key, 'lng'));
+		}
 		rowKeys = rowKeys.filter((_, i) => i !== index);
 		view.on_change(vertices.filter((_, i) => i !== index));
+	}
+
+	function undoVertex(): void {
+		if (vertices.length === 0) return;
+		removeVertex(vertices.length - 1);
+	}
+
+	function clearVertices(): void {
+		if (view.mode !== 'edit' || vertices.length === 0) return;
+		drafts.clear();
+		rowKeys = [];
+		view.on_change([]);
 	}
 </script>
 
@@ -96,67 +154,112 @@
 			pins={corners}
 			on_place={view.disabled ? undefined : addVertex}
 		/>
-		{#if !view.disabled}<p class="text-meta">{t('boundary.place_hint')}</p>{/if}
-		{#if vertices.length === 0}
-			<p class="text-meta">{t('boundary.empty')}</p>
-		{:else}
-			{#each vertices as v, idx (rowKeys[idx] ?? idx)}
-				<Surface tone="subtle" padding="sm" radius="control">
-					<Grid minimum="compact" gap="sm">
-						<FieldControl
-							id={`${uid}-lat-${rowKeys[idx] ?? idx}`}
-							label={t('boundary.vertex_lat', { index: idx + 1 })}
-						>
-							<Input
-								id={`${uid}-lat-${rowKeys[idx] ?? idx}`}
-								type="number"
-								inputmode="decimal"
-								min="-90"
-								max="90"
-								step="0.0001"
-								value={String(v.lat)}
-								disabled={view.disabled}
-								oninput={(e) => {
-									const n = Number(e.currentTarget.value.trim());
-									if (Number.isFinite(n) && n >= -90 && n <= 90) updateVertex(idx, { lat: n });
-								}}
-							/>
-						</FieldControl>
-						<FieldControl
-							id={`${uid}-lng-${rowKeys[idx] ?? idx}`}
-							label={t('boundary.vertex_lng', { index: idx + 1 })}
-						>
-							<Input
-								id={`${uid}-lng-${rowKeys[idx] ?? idx}`}
-								type="number"
-								inputmode="decimal"
-								min="-180"
-								max="180"
-								step="0.0001"
-								value={String(v.lng)}
-								disabled={view.disabled}
-								oninput={(e) => {
-									const n = Number(e.currentTarget.value.trim());
-									if (Number.isFinite(n) && n >= -180 && n <= 180) updateVertex(idx, { lng: n });
-								}}
-							/>
-						</FieldControl>
-						<Inline align="end">
-							<Button variant="ghost" disabled={view.disabled} onclick={() => removeVertex(idx)}>
-								<Icon name="lucide:trash-2" class="size-3.5" />
-								{t('boundary.remove_vertex')}
+		<Cluster justify="between" align="center" gap="xs">
+			<span class="text-meta tabular-nums">
+				{vertices.length === 0
+					? t('boundary.empty')
+					: t('boundary.vertex_count', { count: vertices.length })}
+				{#if !view.disabled}
+					· {t('boundary.place_hint')}
+				{/if}
+			</span>
+			{#if !view.disabled}
+				<Cluster gap="xs" align="center">
+					<Button variant="outline" disabled={vertices.length === 0} onclick={undoVertex}>
+						<Icon name="lucide:undo-2" class="size-3.5" />
+						{t('boundary.undo_vertex')}
+					</Button>
+					<Button variant="ghost" disabled={vertices.length === 0} onclick={clearVertices}>
+						<Icon name="lucide:trash-2" class="size-3.5" />
+						{t('boundary.clear_vertices')}
+					</Button>
+				</Cluster>
+			{/if}
+		</Cluster>
+
+		<Accordion.Root type="single">
+			<Accordion.Item value="manual">
+				<Accordion.Trigger>
+					<Inline gap="xs" align="center">
+						<span>{t('boundary.edit_manually')}</span>
+						{#if vertices.length > 0}
+							<span class="text-meta tabular-nums">
+								({t('boundary.vertex_count', { count: vertices.length })})
+							</span>
+						{/if}
+					</Inline>
+				</Accordion.Trigger>
+				<Accordion.Content>
+					<Stack gap="sm">
+						{#if vertices.length === 0}
+							<p class="text-meta">{t('boundary.empty')}</p>
+						{:else}
+							{#each vertices as v, idx (rowKeys[idx] ?? idx)}
+								{@const rk = rowKeys[idx] ?? idx}
+								<Surface tone="subtle" padding="sm" radius="control">
+									<Grid minimum="compact" gap="sm">
+										<FieldControl
+											id={`${uid}-lat-${rk}`}
+											label={t('boundary.vertex_lat', { index: idx + 1 })}
+										>
+											<Input
+												id={`${uid}-lat-${rk}`}
+												type="text"
+												inputmode="text"
+												autocapitalize="none"
+												autocorrect="off"
+												spellcheck={false}
+												enterkeyhint="next"
+												value={coordValue(rk, 'lat', v.lat)}
+												disabled={view.disabled}
+												oninput={(e) =>
+													handleCoordInput(idx, rk, 'lat', e.currentTarget.value, -90, 90)}
+												onblur={() => clearCoordDraft(rk, 'lat')}
+											/>
+										</FieldControl>
+										<FieldControl
+											id={`${uid}-lng-${rk}`}
+											label={t('boundary.vertex_lng', { index: idx + 1 })}
+										>
+											<Input
+												id={`${uid}-lng-${rk}`}
+												type="text"
+												inputmode="text"
+												autocapitalize="none"
+												autocorrect="off"
+												spellcheck={false}
+												enterkeyhint="done"
+												value={coordValue(rk, 'lng', v.lng)}
+												disabled={view.disabled}
+												oninput={(e) =>
+													handleCoordInput(idx, rk, 'lng', e.currentTarget.value, -180, 180)}
+												onblur={() => clearCoordDraft(rk, 'lng')}
+											/>
+										</FieldControl>
+										<Inline align="end">
+											<Button
+												variant="ghost"
+												disabled={view.disabled}
+												onclick={() => removeVertex(idx)}
+											>
+												<Icon name="lucide:trash-2" class="size-3.5" />
+												{t('boundary.remove_vertex')}
+											</Button>
+										</Inline>
+									</Grid>
+								</Surface>
+							{/each}
+						{/if}
+						<Inline>
+							<Button variant="outline" disabled={view.disabled} onclick={addTyped}>
+								<Icon name="lucide:plus" class="size-3.5" />
+								{t('boundary.add_vertex')}
 							</Button>
 						</Inline>
-					</Grid>
-				</Surface>
-			{/each}
-		{/if}
-		<Inline>
-			<Button variant="outline" disabled={view.disabled} onclick={addTyped}>
-				<Icon name="lucide:plus" class="size-3.5" />
-				{t('boundary.add_vertex')}
-			</Button>
-		</Inline>
+					</Stack>
+				</Accordion.Content>
+			</Accordion.Item>
+		</Accordion.Root>
 	</Stack>
 {:else if vertices.length === 0}
 	<span class="text-meta">{t('boundary.empty')}</span>

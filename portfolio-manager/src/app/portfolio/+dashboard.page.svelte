@@ -3,6 +3,7 @@
 	import {
 		Badge,
 		Button,
+		CellOverflow,
 		Chart,
 		EmptyState,
 		Icon,
@@ -150,19 +151,20 @@
 		<Stack gap="sm">
 			{#each parts as part, index (part.label)}
 				{@const labelText = name(part.label)}
-				<Grid
-					tracks="minmax(0,1fr) auto minmax(4.5ch, auto)"
-					gap="sm"
-					align="center"
-					class="text-sm"
-				>
+				<Cluster justify="between" align="center" gap="xs" class="text-sm">
 					<Inline as="span" gap="sm" align="center" class="min-w-0">
 						<span class="size-2 shrink-0 rounded-xs" style:background={color(index)}></span>
-						<span class="truncate" title={labelText}>{labelText}</span>
+						<CellOverflow text={labelText}>
+							<span>{labelText}</span>
+						</CellOverflow>
 					</Inline>
-					<span class="text-meta text-right tabular-nums">{money(part.value)}</span>
-					<span class="text-right font-medium tabular-nums">{part.weight}%</span>
-				</Grid>
+					<Inline as="span" gap="sm" align="center" class="shrink-0">
+						<span class="text-meta whitespace-nowrap tabular-nums">{money(part.value)}</span>
+						<span class="min-w-[4.5ch] text-right font-medium whitespace-nowrap tabular-nums">
+							{part.weight}%
+						</span>
+					</Inline>
+				</Cluster>
 			{/each}
 		</Stack>
 	</Stack>
@@ -197,7 +199,7 @@
 
 {#snippet summaryCell({ value }: { value: ShowProps['value'] })}
 	{#if typeof value === 'string'}
-		<span class="block max-w-md truncate" title={value}>{value}</span>
+		<CellOverflow text={value}>{value}</CellOverflow>
 	{/if}
 {/snippet}
 
@@ -216,7 +218,7 @@
 							{format({ kind: 'date' }, latest.for_date, { locale: ctx.locale })}
 						{/if}
 					</span>
-					<Inline gap="xs" align="center">
+					<Cluster gap="xs" align="center">
 						{#if latest}
 							<Button
 								variant="outline"
@@ -242,7 +244,7 @@
 											variant="ghost"
 											size="icon"
 											aria-label={ctx.t('component.run_report_description')}
-											title={ctx.t('component.run_report_description')}
+											hint={ctx.t('component.run_report_description')}
 										>
 											<Icon name="lucide:activity" class="size-4" />
 										</Button>
@@ -264,7 +266,7 @@
 								<span>{ctx.t('component.run_report')}</span>
 							</Button>
 						{/if}
-					</Inline>
+					</Cluster>
 				</Cluster>
 			{/if}
 
@@ -279,9 +281,18 @@
 				>
 					<Grid minimum="panel" gap="md">
 						<Surface tone="card" padding="md">
-							<Bound height="16rem">
-								<div class="h-full w-full rounded-sm bg-muted/50"></div>
-							</Bound>
+							<Stack gap="md">
+								<div class="h-4 w-28 rounded-sm bg-muted/50"></div>
+								<div class="h-8 w-44 rounded-sm bg-muted/50"></div>
+								<Grid as="dl" minimum="compact" data-metrics gap="md">
+									{#each [0, 1, 2, 3] as idx (idx)}
+										<Stack gap="xs">
+											<dt class="h-3.5 w-16 rounded-sm bg-muted/50"></dt>
+											<dd class="h-6 w-24 rounded-sm bg-muted/50"></dd>
+										</Stack>
+									{/each}
+								</Grid>
+							</Stack>
 						</Surface>
 						<Surface tone="card" padding="md">
 							<Bound height="16rem">
@@ -304,14 +315,14 @@
 				<Grid minimum="panel" gap="md">
 					<Surface as="section" tone="card" padding="md">
 						<Stack gap="md">
-							<Inline justify="between" align="center" gap="sm">
+							<Cluster justify="between" align="center" gap="sm">
 								<h2 class="text-label">{ctx.t('component.dashboard.net_assets')}</h2>
 								<span class="text-meta tabular-nums">
 									{format({ kind: 'date' }, latest.for_date, { locale: ctx.locale })}
 								</span>
-							</Inline>
+							</Cluster>
 							<Stack gap="xs">
-								<p class="text-metric tabular-nums">{money(latest.net_assets)}</p>
+								<p class="text-metric whitespace-nowrap tabular-nums">{money(latest.net_assets)}</p>
 								{#if latest.day_change !== null}
 									<p class={['text-meta tabular-nums', deltaTone(latest.day_change)]}>
 										{ctx.t('component.dashboard.since_last', {
@@ -320,11 +331,11 @@
 									</p>
 								{/if}
 							</Stack>
-							<Grid minimum="compact" gap="md">
+							<Grid as="dl" minimum="compact" data-metrics gap="md">
 								{#each [[ctx.t('component.dashboard.invested'), latest.invested], [ctx.t('component.dashboard.cash'), latest.cash], [ctx.t('component.dashboard.owed'), latest.liabilities], [ctx.t('component.dashboard.unrealised'), latest.unrealised_pl]] as const as [title, value] (title)}
 									<Stack gap="xs">
-										<p class="text-meta">{title}</p>
-										<p class="text-metric tabular-nums">{money(value)}</p>
+										<dt class="text-meta">{title}</dt>
+										<dd class="text-metric whitespace-nowrap tabular-nums">{money(value)}</dd>
 									</Stack>
 								{/each}
 							</Grid>
@@ -333,7 +344,7 @@
 
 					<Surface as="section" tone="card" padding="md">
 						<Stack gap="md">
-							<Inline justify="between" align="center" gap="sm">
+							<Cluster justify="between" align="center" gap="sm">
 								<h2 class="text-label">{ctx.t('component.dashboard.net_assets_over_time')}</h2>
 								{#if trendRead.current.total > trend.length}
 									<span class="text-meta">
@@ -343,7 +354,7 @@
 										})}
 									</span>
 								{/if}
-							</Inline>
+							</Cluster>
 							{#if trend.length > 1}
 								<Bound height="18rem">
 									<Chart

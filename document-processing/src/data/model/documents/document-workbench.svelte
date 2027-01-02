@@ -29,7 +29,7 @@
 	} from '@norbital-ai/ui';
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import { fork } from '@norbital-ai/ui/effect';
-	import { Cluster, Grid, Scroll, Split, Stack } from '@norbital-ai/ui/layout';
+	import { Cluster, Grid, Inline, Scroll, Split, Stack } from '@norbital-ai/ui/layout';
 	import { Effect, Schema } from 'effect';
 	import * as ReadonlyArray from 'effect/Array';
 	import * as Predicate from 'effect/Predicate';
@@ -94,6 +94,7 @@
 	const mayMark = $derived(can?.fields['places']?.writable === true);
 	const moves = $derived(can?.moves['status'] ?? []);
 
+	let pane = $state<0 | 1>(0);
 	let tab = $state('checks');
 	let selected = $state<string | null>(null);
 	let marking = $state<{ readonly path: string; readonly name: string } | null>(null);
@@ -404,8 +405,14 @@
 			extracted={record.extracted}
 			{corrections}
 			{selected}
-			on_select={(check) => (selected = pathOf(check))}
-			on_select_path={(path) => (selected = path)}
+			on_select={(check) => {
+				selected = pathOf(check);
+				pane = 0;
+			}}
+			on_select_path={(path) => {
+				selected = path;
+				if (places.some((one) => one.path === path)) pane = 0;
+			}}
 		/>
 	</Scroll>
 {/snippet}
@@ -426,13 +433,17 @@
 				selected = path;
 				marking = null;
 			}}
+			on_show_place={() => (pane = 0)}
 			on_correct={mayCorrect ? correct : null}
 			on_restore={mayCorrect ? restore : null}
 			on_change_rows={mayCorrect ? changeRows : null}
 			on_mark={mayMark && markable
-				? (value) =>
-						(marking =
-							marking?.path === value.path ? null : { path: value.path, name: value.field.title })
+				? (value) => {
+						const next =
+							marking?.path === value.path ? null : { path: value.path, name: value.field.title };
+						marking = next;
+						if (next !== null) pane = 0;
+					}
 				: null}
 		/>
 	</Scroll>
@@ -504,25 +515,28 @@
 {#snippet fileActions(shown: { readonly id: string } | null)}
 	{@const file = sources.find((one) => one.id === shown?.id)}
 	{#if processCtx !== null && mayMark && !closed}
-		{#if file !== undefined}
-			<Button
-				variant="ghost"
-				size="icon"
-				disabled={act.pending || sources.length <= 1}
-				aria-label={t('files.remove')}
-				onclick={() => removeFile(file)}
-			>
-				<Icon name="lucide:trash-2" class="size-4" />
-			</Button>
-		{/if}
-		<FileInput
-			ctx={processCtx}
-			name="source_files.file"
-			kind={{ ...SOURCE_FILE, many: true }}
-			value={[]}
-			on_change={addFiles}
-			disabled={act.pending}
-		/>
+		<Inline gap="xs" align="center" class="shrink-0">
+			{#if file !== undefined}
+				<Button
+					variant="ghost"
+					size="icon"
+					disabled={act.pending || sources.length <= 1}
+					aria-label={t('files.remove')}
+					hint={t('files.remove')}
+					onclick={() => removeFile(file)}
+				>
+					<Icon name="lucide:trash-2" class="size-4" />
+				</Button>
+			{/if}
+			<FileInput
+				ctx={processCtx}
+				name="source_files.file"
+				kind={{ ...SOURCE_FILE, many: true }}
+				value={[]}
+				on_change={addFiles}
+				disabled={act.pending}
+			/>
+		</Inline>
 	{/if}
 {/snippet}
 
@@ -541,7 +555,9 @@
 			ratio="half"
 			collapse="switch"
 			size="fill"
+			bind:active={pane}
 			switch_labels={[t('viewer.files'), t('tab.review')]}
+			switch_badges={[marking !== null || selected !== null, record.issues > 0]}
 		>
 			{#snippet start()}
 				<SourceViewer
@@ -554,9 +570,11 @@
 					marking={marking?.name ?? null}
 					bind:markable
 					actions={fileActions}
+					on_cancel_mark={() => (marking = null)}
 					on_select={(path) => {
 						selected = path;
 						tab = path.startsWith('check:') ? 'checks' : 'values';
+						pane = 1;
 					}}
 					on_mark={(spot) => {
 						const path = marking?.path;

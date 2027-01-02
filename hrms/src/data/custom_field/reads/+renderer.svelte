@@ -17,7 +17,7 @@
 		type Value,
 		value_object
 	} from '@norbital-ai/ui';
-	import { Grid, Stack } from '@norbital-ai/ui/layout';
+	import { Stack } from '@norbital-ai/ui/layout';
 	import { Schema } from 'effect';
 	import { JsonObject } from '../../../service/dated/io.js';
 
@@ -107,9 +107,16 @@
 {:else}
 	<Stack gap="sm">
 		{#each entries as [model, value], index (model)}
-			<Surface tone="subtle" padding="sm" radius="control">
+			<Surface tone="subtle" padding="sm" radius="control" class="@container">
 				<Stack gap="sm">
-					<Grid tracks="minmax(0, 1fr) minmax(6rem, 8rem) auto" gap="sm" align="end">
+					<div
+						class={[
+							'grid gap-2 @sm:items-end',
+							showing
+								? '@sm:grid-cols-[minmax(0,1fr)_8rem]'
+								: '@sm:grid-cols-[minmax(0,1fr)_8rem_auto]'
+						].join(' ')}
+					>
 						<FieldControl
 							readonly={showing}
 							id={id(String(index), 'model')}
@@ -124,30 +131,36 @@
 								on_change={(next) => next !== null && rename(model, next)}
 							/>
 						</FieldControl>
-						<FieldControl
-							readonly={showing}
-							id={id(String(index), 'limit')}
-							label={t('component.row_limit')}
-						>
-							<Input
-								id={id(String(index), 'limit')}
-								type="number"
-								min="1"
-								{disabled}
-								value={value.limit ?? (showing ? '' : 100)}
-								oninput={(event) => set(model, 'limit', Number(event.currentTarget.value))}
-							/>
-						</FieldControl>
-						{#if !showing}<Button
-								variant="ghost"
-								size="icon"
-								{disabled}
-								aria-label={t('component.remove_item', { item: model })}
-								onclick={() => remove(model)}
-							>
-								<Icon name="lucide:x" class="size-3.5" />
-							</Button>{/if}
-					</Grid>
+						<div class="flex items-end gap-2 @sm:contents">
+							<div class="min-w-0 flex-1">
+								<FieldControl
+									readonly={showing}
+									id={id(String(index), 'limit')}
+									label={t('component.row_limit')}
+								>
+									<Input
+										id={id(String(index), 'limit')}
+										type="number"
+										inputmode="numeric"
+										enterkeyhint="done"
+										min="1"
+										{disabled}
+										value={value.limit ?? (showing ? '' : 100)}
+										oninput={(event) => set(model, 'limit', Number(event.currentTarget.value))}
+									/>
+								</FieldControl>
+							</div>
+							{#if !showing}<Button
+									variant="ghost"
+									size="icon"
+									{disabled}
+									aria-label={t('component.remove_item', { item: model })}
+									onclick={() => remove(model)}
+								>
+									<Icon name="lucide:x" class="size-3.5" />
+								</Button>{/if}
+						</div>
+					</div>
 					<FilterEditor
 						{ctx}
 						{model}

@@ -52,9 +52,11 @@ export function tradePackageOf(input: {
 	};
 }
 
+const FORMULA_LEAD = /^[\t\r ]*[=+\-@]/;
 const csvCell = (v: string | number | null | undefined): string => {
 	const raw = v == null ? '' : String(v);
-	return /[",\r\n]/.test(raw) ? `"${raw.replace(/"/g, '""')}"` : raw;
+	const safe = typeof v === 'string' && FORMULA_LEAD.test(raw) ? `'${raw}` : raw;
+	return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
 const csvRow = (cells: readonly (string | number | null | undefined)[]) =>
 	cells.map(csvCell).join(',');

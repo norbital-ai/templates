@@ -14,6 +14,6 @@ The authorities' own blank files, filled in by `src/data/model/obligation/servic
 
 The Indonesian XML writer follows the [DJP BPA1 converter and sample](https://pajak.go.id/id/kenali-coretax/spt-tahunan/template-xml). The zero value in Article21IncomeTax is an import convention. Confirm the calculated amount in Coretax. The Philippine review schedule uses [the BIR Alphalist layout](https://bir-cdn.bir.gov.ph/local/pdf/1604C%20Alphalist%20Format%20-%20final.pdf) as a reference. Validate remittances and prepare the final submission in BIR software.
 
-The PDF layouts are tied to these exact editions. When replacing one, run the annual package tests, render a sample with all fields populated, and compare it with the new blank form. The draft PDFs and internal spreadsheets still require HR review. Only record the receipt after submission in the authority system.
+The PDF layouts are tied to these exact editions. When replacing one, render a sample with all fields populated and compare it with the new blank form. No automated check covers the layouts. The draft PDFs and internal spreadsheets still require HR review. Only record the receipt after submission in the authority system.
 
 The [LHDN filing programme for 2026](https://www.hasil.gov.my/media/02mbu5fw/program-memfail-bn-bagi-tahun-2026.pdf#page=7) describes the 22-field CP8D format for remuneration year 2025. Confirm the edition for the actual filing year before upload. In particular, fields 15, 16 and 21 use TP1 relief, TP1 zakat and payroll medical insurance respectively.

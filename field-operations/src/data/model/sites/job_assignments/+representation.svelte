@@ -26,9 +26,10 @@
 		Sheet,
 		Spinner,
 		SteadyLabel,
+		Surface,
 		use_act
 	} from '@norbital-ai/ui';
-	import { Cluster, Column, Grid, Scroll, Stack } from '@norbital-ai/ui/layout';
+	import { Bound, Cluster, Column, Grid, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import { Array as Arr, Option, Schema } from 'effect';
 	import Conversation from '../../../../lib/conversation.svelte';
 	import SuspicionPanel from '../../../../lib/suspicion-panel.svelte';
@@ -103,8 +104,8 @@
 	let stagedPhotos = $state<FileRef[]>([]);
 	let bytesUploading = $state(false);
 	const photoUploadAct = use_act(ctx);
-	let opened = $state<{ name: string; url: string } | null>(null);
-	const show = (photo: { name: string; url: string }) => (opened = photo);
+	let opened = $state<{ name: string; url: string; original_url?: string } | null>(null);
+	const show = (photo: { name: string; url: string; original_url?: string }) => (opened = photo);
 
 	const uploadReadyLabel = $derived(
 		stagedPhotos.length === 0
@@ -206,9 +207,10 @@
 			<Input
 				id={controlId}
 				type="text"
-				inputmode="email"
+				inputmode="text"
 				autocapitalize="none"
 				autocorrect="off"
+				enterkeyhint="done"
 				value={contactValue}
 				{disabled}
 				aria-invalid={error !== undefined || undefined}
@@ -350,39 +352,97 @@
 			on_reset={() => (assignModeOverride = null)}
 		>
 			{#snippet children()}
-				<Section icon="lucide:briefcase" first name="job" title={t('component.job_scope')}>
-					<Grid minimum="compact">
-						<Field {ctx} name="site_id" label={t('component.site')} />
-						<Field {ctx} name="title" label={t('component.job_title')} />
-						<Field {ctx} name="nature" label={t('component.job_nature')} />
-						<Field {ctx} name="scheduled_for" label={t('component.scheduled_date')} />
-						<Field
-							{ctx}
-							name="assignee_user_id"
-							label={t('component.contractor')}
-							editor={assigneeEditor}
-							view={assigneeView}
-						/>
-						<Column span="all">
-							<Field {ctx} name="description" label={t('component.job_description_scope')} />
-						</Column>
-					</Grid>
-				</Section>
-				<Section icon="lucide:trending-up" name="progress" title={t('section.progress')}>
-					<Grid minimum="compact">
-						<Field {ctx} name="status" />
-						<Field {ctx} name="dispatched_at" label={t('component.dispatched_at')} readonly />
-						<Field {ctx} name="completed_at" label={t('component.completed_at')} readonly />
-					</Grid>
-				</Section>
-				<Section icon="lucide:circle-check" name="completion" title={t('section.completion')}>
-					<Grid minimum="compact">
-						<Field {ctx} name="amount_charged" label={t('component.value_charged')} />
-						<Column span="all">
-							<Field {ctx} name="summary" label={t('component.completion_summary')} />
-						</Column>
-					</Grid>
-				</Section>
+				{#if controllerCtx === null}
+					{#if uploadCtx !== null}
+						<Surface tone="subtle" padding="sm" radius="control">
+							<Cluster justify="between" align="center" gap="sm">
+								<Stack gap="xs" class="min-w-0">
+									<p class="truncate text-sm font-medium">{record.nature ?? record.title}</p>
+									<p class="truncate text-meta">
+										{record.scheduled_for ? String(record.scheduled_for) : record.title}
+									</p>
+								</Stack>
+								<Button variant="brand" onclick={() => (uploadingPhotos = true)}>
+									<Icon name="lucide:camera" class="size-4" />
+									{t('component.upload_photo_evidence')}
+								</Button>
+							</Cluster>
+						</Surface>
+					{/if}
+					<Section icon="lucide:trending-up" first name="progress" title={t('section.progress')}>
+						<Grid minimum="compact">
+							<Field {ctx} name="status" />
+							<Field {ctx} name="dispatched_at" label={t('component.dispatched_at')} readonly />
+							<Field {ctx} name="completed_at" label={t('component.completed_at')} readonly />
+						</Grid>
+					</Section>
+					<Section icon="lucide:circle-check" name="completion" title={t('section.completion')}>
+						<Grid minimum="compact">
+							<Field {ctx} name="amount_charged" label={t('component.value_charged')} />
+							<Column span="all">
+								<Field {ctx} name="summary" label={t('component.completion_summary')} />
+							</Column>
+						</Grid>
+					</Section>
+					<Section
+						icon="lucide:briefcase"
+						name="job"
+						title={t('component.job_scope')}
+						default_open={false}
+						summary={record.nature ?? record.title}
+					>
+						<Grid minimum="compact">
+							<Field {ctx} name="site_id" label={t('component.site')} />
+							<Field {ctx} name="title" label={t('component.job_title')} />
+							<Field {ctx} name="nature" label={t('component.job_nature')} />
+							<Field {ctx} name="scheduled_for" label={t('component.scheduled_date')} />
+							<Field
+								{ctx}
+								name="assignee_user_id"
+								label={t('component.contractor')}
+								editor={assigneeEditor}
+								view={assigneeView}
+							/>
+							<Column span="all">
+								<Field {ctx} name="description" label={t('component.job_description_scope')} />
+							</Column>
+						</Grid>
+					</Section>
+				{:else}
+					<Section icon="lucide:briefcase" first name="job" title={t('component.job_scope')}>
+						<Grid minimum="compact">
+							<Field {ctx} name="site_id" label={t('component.site')} />
+							<Field {ctx} name="title" label={t('component.job_title')} />
+							<Field {ctx} name="nature" label={t('component.job_nature')} />
+							<Field {ctx} name="scheduled_for" label={t('component.scheduled_date')} />
+							<Field
+								{ctx}
+								name="assignee_user_id"
+								label={t('component.contractor')}
+								editor={assigneeEditor}
+								view={assigneeView}
+							/>
+							<Column span="all">
+								<Field {ctx} name="description" label={t('component.job_description_scope')} />
+							</Column>
+						</Grid>
+					</Section>
+					<Section icon="lucide:trending-up" name="progress" title={t('section.progress')}>
+						<Grid minimum="compact">
+							<Field {ctx} name="status" />
+							<Field {ctx} name="dispatched_at" label={t('component.dispatched_at')} readonly />
+							<Field {ctx} name="completed_at" label={t('component.completed_at')} readonly />
+						</Grid>
+					</Section>
+					<Section icon="lucide:circle-check" name="completion" title={t('section.completion')}>
+						<Grid minimum="compact">
+							<Field {ctx} name="amount_charged" label={t('component.value_charged')} />
+							<Column span="all">
+								<Field {ctx} name="summary" label={t('component.completion_summary')} />
+							</Column>
+						</Grid>
+					</Section>
+				{/if}
 				<Section
 					icon="lucide:map-pin"
 					name="reported_location"
@@ -396,6 +456,35 @@
 		</Form>
 	</RecordShell>
 
+	{#snippet uploadPhotoFooter()}
+		{#if id != null && uploadCtx !== null}
+			{@const busy = bytesUploading || photoUploadAct.pending}
+			<Cluster gap="xs" justify="end" class="w-full">
+				<Button
+					variant="ghost"
+					disabled={photoUploadAct.pending}
+					onclick={() => {
+						stagedPhotos = [];
+						uploadingPhotos = false;
+					}}
+				>
+					{t('component.cancel')}
+				</Button>
+				<Button disabled={stagedPhotos.length === 0 || busy} onclick={() => submitPhotos(id)}>
+					{#if busy}
+						<Spinner class="size-4 shrink-0" />
+					{:else}
+						<Icon name="lucide:upload" class="size-4 shrink-0" />
+					{/if}
+					<SteadyLabel
+						text={busy ? t('component.uploading_photos') : uploadReadyLabel}
+						other={busy ? uploadReadyLabel : t('component.uploading_photos')}
+					/>
+				</Button>
+			</Cluster>
+		{/if}
+	{/snippet}
+
 	<Sheet
 		open={uploadingPhotos}
 		on_open_change={(open) => {
@@ -404,52 +493,32 @@
 			if (!open) stagedPhotos = [];
 		}}
 		title={t('component.upload_photo_evidence')}
+		footer={uploadingPhotos && id != null && uploadCtx !== null ? uploadPhotoFooter : undefined}
 	>
 		{#if uploadingPhotos && id != null && uploadCtx !== null}
-			{@const busy = bytesUploading || photoUploadAct.pending}
-			<Stack gap="md">
-				<p class="text-sm text-muted-foreground">
-					{t('component.upload_photo_evidence_description')}
-				</p>
-				<FileInput
-					ctx={uploadCtx}
-					name="photo_evidence.photo"
-					kind={PHOTO_UPLOAD_KIND}
-					value={stagedPhotos}
-					on_change={handleStagedPhotos}
-					on_pending_change={(pending) => (bytesUploading = pending)}
-					disabled={photoUploadAct.pending}
-				/>
-				<Cluster gap="xs" justify="end">
-					<Button
-						variant="ghost"
+			<Bound inset>
+				<Stack gap="md">
+					<p class="text-sm text-muted-foreground">
+						{t('component.upload_photo_evidence_description')}
+					</p>
+					<FileInput
+						ctx={uploadCtx}
+						name="photo_evidence.photo"
+						kind={PHOTO_UPLOAD_KIND}
+						capture="environment"
+						value={stagedPhotos}
+						on_change={handleStagedPhotos}
+						on_pending_change={(pending) => (bytesUploading = pending)}
 						disabled={photoUploadAct.pending}
-						onclick={() => {
-							stagedPhotos = [];
-							uploadingPhotos = false;
-						}}
-					>
-						{t('component.cancel')}
-					</Button>
-					<Button disabled={stagedPhotos.length === 0 || busy} onclick={() => submitPhotos(id)}>
-						{#if busy}
-							<Spinner class="size-4 shrink-0" />
-						{:else}
-							<Icon name="lucide:upload" class="size-4 shrink-0" />
-						{/if}
-						<SteadyLabel
-							text={busy ? t('component.uploading_photos') : uploadReadyLabel}
-							other={busy ? uploadReadyLabel : t('component.uploading_photos')}
-						/>
-					</Button>
-				</Cluster>
-			</Stack>
+					/>
+				</Stack>
+			</Bound>
 		{/if}
 	</Sheet>
 {/if}
 
 {#if opened !== null}
 	{#await import('../../../../lib/photo-dialog.svelte') then { default: PhotoDialog }}
-		<PhotoDialog bind:photo={opened} />
+		<PhotoDialog {ctx} bind:photo={opened} />
 	{/await}
 {/if}

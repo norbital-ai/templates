@@ -525,6 +525,8 @@
 							<Input
 								id={`${field.id}-${index}-break`}
 								type="number"
+								inputmode="numeric"
+								enterkeyhint="done"
 								min="0"
 								step="1"
 								value={item.break_minutes === undefined ? '' : String(item.break_minutes)}
@@ -547,14 +549,15 @@
 							/>
 						</FieldControl>
 						<Button
-							size="icon"
 							variant="outline"
+							class="w-full @md:size-8 @md:w-8 @md:px-0"
 							aria-label={ctx.t('roster.interval_remove')}
 							hint={ctx.t('roster.interval_remove')}
 							disabled={field.disabled}
 							onclick={() => commit(items.filter((_, i) => i !== index))}
 						>
 							<Icon name="lucide:x" class="size-4" />
+							<span class="@md:hidden">{ctx.t('roster.interval_remove')}</span>
 						</Button>
 					</div>
 				</Surface>
@@ -596,42 +599,38 @@
 	{@render intervalEditor(field, false)}
 {/snippet}
 
+{#snippet findingsTrailing()}
+	<Popover.Root>
+		<Popover.Trigger
+			class="inline-flex size-8 shrink-0 items-center justify-center rounded-sm text-tone-warning-text hover:bg-accent active:bg-accent pointer-coarse:size-11"
+			aria-label={ctx.t('roster.findings')}
+		>
+			<Icon name="lucide:triangle-alert" class="size-4" />
+		</Popover.Trigger>
+		<Popover.Content align="end" max_width={384} class="wrap-anywhere text-sm">
+			<Alert.Root variant="warning" size="sm">
+				<Icon name="lucide:triangle-alert" class="size-4" />
+				<Alert.Title>{ctx.t('roster.findings')}</Alert.Title>
+				<Alert.Description>
+					<ul class="list-disc pl-4">
+						{#each recordFindings as message (message)}
+							<li>{message}</li>
+						{/each}
+					</ul>
+				</Alert.Description>
+			</Alert.Root>
+		</Popover.Content>
+	</Popover.Root>
+{/snippet}
+
 <RecordShell
 	{ctx}
 	of="roster_entry"
 	mode={view.mode}
 	record_actions={recordActions}
+	{...record !== null && recordFindings.length > 0 ? { trailing: findingsTrailing } : {}}
 	{...record === null ? { values: view.mode === 'create' ? view.values : {} } : { id: record.id }}
 >
-	{#snippet trailing()}<span
-			class="inline-flex size-8 shrink-0 pointer-coarse:size-11"
-			aria-live="polite"
-		>
-			{#if record !== null && recordFindings.length > 0}
-				<Popover.Root>
-					<Popover.Trigger
-						class="inline-flex size-full items-center justify-center rounded-sm hover:bg-accent text-tone-warning-text"
-						aria-label={ctx.t('roster.findings')}
-						title={ctx.t('roster.findings')}
-					>
-						<Icon name="lucide:triangle-alert" class="size-4" />
-					</Popover.Trigger>
-					<Popover.Content align="end" max_width={384} class="wrap-anywhere text-sm">
-						<Alert.Root variant="warning" size="sm">
-							<Icon name="lucide:triangle-alert" class="size-4" />
-							<Alert.Title>{ctx.t('roster.findings')}</Alert.Title>
-							<Alert.Description>
-								<ul class="list-disc pl-4">
-									{#each recordFindings as message (message)}
-										<li>{message}</li>
-									{/each}
-								</ul>
-							</Alert.Description>
-						</Alert.Root>
-					</Popover.Content>
-				</Popover.Root>
-			{/if}
-		</span>{/snippet}
 	<Form
 		{ctx}
 		of="roster_entry"

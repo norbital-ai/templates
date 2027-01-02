@@ -1,7 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 
 /**
- * Cached Google Routes drive times between ~1 km squares (`lib/matching.ts` `legOf`). Populated
+ * Cached Google Routes drive times between ~1 km squares (`legOf` in `service/matching`). Populated
  * automatically by `check_drives` and `portal_quote`; missing legs fall back to Haversine.
  */
 export default model('drive_times', {

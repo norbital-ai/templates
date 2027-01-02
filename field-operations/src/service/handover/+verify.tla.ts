@@ -30,8 +30,22 @@ export function handoverBundleSound() {
 	const code = handoverSiteCode({ id: 'site_12345678', name: 'Block 10', unit_number: '#02-01' });
 	if (!code.endsWith('12345678')) return false;
 
-	const escaped = csv(['a', 'b'], [{ a: 'hello, "world"', b: 42 }]);
-	if (!escaped.includes('"hello, ""world"""')) return false;
+	const escaped = csv(
+		['a', 'b', 'c'],
+		[
+			{ a: 'hello, "world"', b: 42, c: -7 },
+			{ a: '=SUM(A1)', b: ' +cmd', c: '\t-evil' },
+			{ a: '@HYPERLINK("x")', b: '-20.00', c: 0 }
+		]
+	);
+	if (
+		!escaped.includes('"hello, ""world"""') ||
+		!escaped.includes(',-7\r\n') ||
+		!escaped.includes("'=SUM(A1),' +cmd,'\t-evil") ||
+		!escaped.includes(`"'@HYPERLINK(""x"")",-20.00,0`)
+	) {
+		return false;
+	}
 
 	const sites: HandoverSiteInput[] = [
 		{

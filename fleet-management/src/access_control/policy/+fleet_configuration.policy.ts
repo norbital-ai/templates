@@ -4,10 +4,9 @@ export default policy({
 	audience: 'member',
 	extends: ['fleet_operations'],
 	description:
-		'Full fleet operations and configuration authority: manage circle/polygon geofences, driver directory, and GPS transponder / Google Routes / channel connections.',
+		'Full fleet operations and configuration authority: manage circle/polygon geofences and driver directory.',
 	grants: {
 		geofences: { crud: true },
-		drivers: { crud: true },
-		sys_integration: { crud: true }
+		drivers: { crud: true }
 	}
 });

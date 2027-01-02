@@ -144,7 +144,10 @@ export default model('deliveries', {
 		/** The fingerprint of its first photo, which no other delivery may share. */
 		photo: { fields: ['pod_photo_sha256'] },
 		/** What a message's proof of delivery is matched by and added to. */
-		proof: { fields: ['delivery_number', 'do_reference', 'status', 'pod_photos'] },
+		proof: {
+			fields: ['delivery_number', 'do_reference', 'status', 'pod_photos'],
+			route_id: { fields: ['driver_id'] }
+		},
 		/** A stop as the board and the route planner place it: where it is, in which route and how far along. */
 		stop: {
 			fields: [

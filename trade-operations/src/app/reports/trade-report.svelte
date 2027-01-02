@@ -315,7 +315,9 @@
 	const periodName = $derived(
 		held === null
 			? 'all'
-			: held.from.slice(0, period.step === 'year' ? 4 : period.step === 'month' ? 7 : 10)
+			: period.step === 'range'
+				? `${held.from}_to_${PlainDate.addDays(held.until, -1)}`
+				: held.from.slice(0, period.step === 'year' ? 4 : period.step === 'month' ? 7 : 10)
 	);
 	const toolbar = $derived({
 		title: ctx.t(sales ? 'reports.trade.sales' : 'reports.trade.purchases'),
@@ -363,7 +365,7 @@
 			{
 				key: 'period',
 				label: ctx.t('component.period'),
-				active: period.step !== 'month' || period.on !== null,
+				active: period.step !== 'month' || period.on !== null || (period.to ?? null) !== null,
 				snippet: periodControl
 			}
 		]}
@@ -373,20 +375,22 @@
 	<ReportTotals rows={failure === null ? totals : null} labels={strip} />
 {/snippet}
 {#snippet dateSummary()}
-	<Stack gap="sm">
-		<ReportTotals rows={failure === null ? totals : null} labels={strip} />
-		<Bound height="16rem">
-			<Chart
-				{ctx}
-				of={course}
-				x="on"
-				y="net"
-				kind="bar"
-				series_styles={{ net: { label: ctx.t('reports.trade.net') } }}
-				title={main ? `${ctx.t('reports.trade.net')} · ${main}` : ctx.t('reports.trade.net')}
-			/>
-		</Bound>
-	</Stack>
+	<div class="@container min-w-0">
+		<Stack gap="sm">
+			<ReportTotals rows={failure === null ? totals : null} labels={strip} />
+			<div class="flex h-40 min-w-0 flex-col @md:h-64">
+				<Chart
+					{ctx}
+					of={course}
+					x="on"
+					y="net"
+					kind="bar"
+					series_styles={{ net: { label: ctx.t('reports.trade.net') } }}
+					title={main ? `${ctx.t('reports.trade.net')} · ${main}` : ctx.t('reports.trade.net')}
+				/>
+			</div>
+		</Stack>
+	</div>
 {/snippet}
 
 {#snippet quantityCell({ row, value }: { row: Shown; value: string | null | undefined })}
@@ -487,7 +491,7 @@
 		)}
 		{period}
 		paginate={false}
-		on_change={({ step, on }) => move({ ...period, step, on })}
+		on_change={({ step, on, to }) => move({ ...period, step, on, to })}
 	/>
 {/snippet}
 

@@ -1,44 +1,6 @@
 # Construction Operations source
 
-For UI changes, plan the user’s task with `product-ux`, follow its `references/ui-standard.md` and verify the resulting phone and desktop flows with `workspace-eval`.
-
-This is the coding-agent map for this workspace. Norbius reads [`+agent.md`](./+agent.md); [`docs/architecture.md`](../../docs/architecture.md) explains how it works and where each part of the code is; this file says what an edit must not break.
-
-## Model ownership
-
-`src/data/model/` mirrors ownership. A child model sits inside its owner's folder; only the leaf folder names the model.
-
-```text
-activities/
-asset_mappings/
-bim_settings/
-contacts/
-item_matrix/
-project_messages/
-projects/
-  adhoc_costs/
-  commercial_documents/
-  contracts/
-  cost_estimates/
-  project_files/
-  sustainability_logs/
-  tasks/
-report_templates/
-sop_rules/
-```
-
-## Surfaces
-
-- Apps: `operations` (`projects`, `partners`), `configuration` (`item_matrix`, `bim_compliance`, `report_templates`)
-- Automations: `analyze_bim_file`, `file_project_messages`, `generate_payment_claim`, `sync_messages`
-- Policies: `construction_admin`, `construction_automation`, `construction_commercial`, `construction_delivery`, `construction_read`
-- Custom fields: `bim_pin`, `bim_takeoff`, `priced_lines`, `project_zones`
-- Syncs: `item_matrix.matrix`, `project_files.autodesk_files`, `tasks.autodesk_schedule`, `tasks.schedule_file`
-- Integrations: `autodesk_acc` (and Fuselage's own `whatsapp`, `email`, `personal_whatsapp`, `personal_email`)
-
-## Gates
-
-`fuselage check` proves discovery, schema history, SQL/policy EXPLAIN plans, rules and types. `fuselage verify` proves manifest laws and direct-import `src/service/*/+verify.tla.ts` specs over pure `src/service/*/+service.ts` modules. `fuselage build` writes `.norbital/` and the release artifact; run it only when a schema or release change is intended. Migrations under `migrations/` are generated: commit SQL, `snapshot.json`, `migrations.lock.json` and `physical.json` together.
+[`docs/architecture.md`](../../docs/architecture.md) explains how it works and where each part of the code is; this file says what an edit must not break.
 
 ## Invariants
 
@@ -52,9 +14,3 @@ sop_rules/
 - A message a person classified is never routed again by a model.
 - A task's `zone` must be one of its project's `zones` when the project has any.
 - The viewer's 3D libraries and `web-ifc` load from their CDN at pinned versions, never from the release.
-- Keep every visible string in both `src/i18n/+messages.ts` and `src/i18n/+zh.messages.ts`.
-
-## Read next
-
-- [`+agent.md`](./+agent.md): the workspace brief Norbius loads.
-- [`docs/architecture.md`](../../docs/architecture.md): records, flows, permissions and code map.

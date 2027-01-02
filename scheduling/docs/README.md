@@ -7,7 +7,7 @@ For developers working on the `norbital-scheduling` template. The [README](../RE
 | ------------------------------------------ | -------------------------------------------------------------------------- |
 | [Architecture](architecture.md)            | Records, matching rules, the portal, background checks, notices and access |
 | [Coding-agent map](../src/agent/AGENTS.md) | What an edit must not break                                                |
-| [Norbius brief](../src/agent/+agent.md)    | What the workspace assistant is told                                       |
+| [Norbius brief](../src/agent/+agent.md)    | What Norbius is told                                                       |
 
 ## Run it
 
@@ -42,4 +42,4 @@ A new workspace starts with its two teams and nothing to book. An operator:
 ## Seeds and migrations
 
 - After a model change, `bunx fuselage build` writes the next SQL file under `migrations/`. Commit it with
-  `snapshot.json`, `migrations.lock.json` and `physical.json`. Never commit `.norbital/`.
+  `snapshot.json` and `migrations.lock.json`. Never commit `.norbital/`.

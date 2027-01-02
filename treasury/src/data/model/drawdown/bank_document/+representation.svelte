@@ -128,9 +128,12 @@
 		{#each checks as c (c.key)}
 			<Alert.Root variant={c.ok ? 'default' : 'warning'}>
 				<Alert.Description>
-					<Inline gap="xs" align="center">
-						<Icon name={c.ok ? 'lucide:check' : 'lucide:triangle-alert'} class="size-4" />
-						<span>{t(c.key, c.values)}</span>
+					<Inline gap="xs" align="start">
+						<Icon
+							name={c.ok ? 'lucide:check' : 'lucide:triangle-alert'}
+							class="relative top-0.5 size-4 shrink-0"
+						/>
+						<span class="min-w-0 flex-1">{t(c.key, c.values)}</span>
 					</Inline>
 				</Alert.Description>
 			</Alert.Root>

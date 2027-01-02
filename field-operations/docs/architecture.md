@@ -31,7 +31,7 @@ There is no contractor table. A contractor is a member of the workspace whose te
 
 - **One site per address.** Both interactive site writes and bulk imports share `normalizeSitePlace` and `siteKey` (`src/service/site_key/+service.ts`). A site's key comes from its postal code when present, otherwise its normalised address, preserving embedded and basement unit numbers (`#05-12`, `#B1-02`). A second site at the same key is refused with the first one's name. Every new site requires coordinates.
 - **Dispatch is naming a contractor.** Choose a member, or enter an email or phone number. If exactly one member matches, the job is linked and its dispatch time stamped. Direct member assignment clears any stale `assignee_contact`. If no member matches yet, the job is filed unassigned and `link_contractor_assignments` links pending unassigned jobs automatically when a matching member is created or updates their email or phone.
-- **Completion** is a native state transition (`pending` ↔ `completed`) that stamps `completed_at` and clears it on revert to `pending`. No policy grants callers direct writes to `completed_at`. A finding never changes a job's status.
+- **Completion** is a native state transition (`pending` ↔ `completed`) that stamps `completed_at` and clears it on revert to `pending`. No policy grants callers direct writes to `completed_at`. A contractor cannot change `amount_charged` while the job stays `completed`: they reopen it first, or a controller changes it. A finding never changes a job's status.
 - **Import.** `job_assignments_import_work_orders` validates the whole sheet through `src/service/work_orders/{+service.ts,io.ts}`, matches sites by code or key, skips jobs already filed, and commits valid rows in one act. Rows for new sites without coordinates are returned so controllers can complete and re-import them.
 
 ## From photo to finding
@@ -51,7 +51,7 @@ flowchart TD
 2. **Inspection is calculated.** Photos up to 5 MiB are decoded by the host and checked by `src/service/photo_integrity/+service.ts`: exact duplicates and near-duplicates (perceptual hash within 31 of 256 bits) matched symmetrically across each batch and stored history into typed `matched_evidence_ids` refs, GPS more than 500 m from the site (clamped Haversine), no GPS, editing software, bad MIME/date, or orientation-aware low resolution (`max(w, h) < 640` or `min(w, h) < 480`).
 3. **Scene search and per-photo isolation.** Photos larger than 1 MiB or in HEIC/non-standard formats are resized to a 2048 px JPEG via `ctx.files.image` before embedding and vision AI, so smartphone photos stay inside model attachment budgets. If a multi-photo embedding batch fails, each photo is retried singly; a poison photo increments `scene_attempts` (up to 3) and defers only its own job so unrelated jobs still review immediately. After 3 failed attempts, its job reviews without a scene vector.
 4. **The verdict is checked in pure code (`src/service/suspicion/+service.ts`).** A job with no photos or messages waits without a model call. When photos are attached for viewing, a suspicious verdict requires citing a shown photo or confirming a look-alike pair. When a job has only messages or unreadable photos (`representatives.length === 0`), a suspicious verdict is preserved without a photo citation.
-5. **Loud failure on systemic outages.** Any transient read or model failure schedules one retry at the next even UTC hour (`nextRetrySlot`). If a scheduled retry fails inference again with zero progress, the run fails with `ReviewRunFailed` so native System failure alerts fire instead of looping `succeeded` silently.
+5. **Loud failure on systemic outages.** Any transient read or model failure schedules one retry at the next even UTC hour (`nextRetrySlotIso`). If a scheduled retry fails inference again with zero progress, the run fails with `ReviewRunFailed` so native System failure alerts fire instead of looping `succeeded` silently.
 
 A controller raises a manual finding from the job's **Suspicion logs** tab and closes any open finding via `suspicious_activity_logs_resolve`, which records `resolved_by` from the member trigger and transitions `status` to `resolved` (locked in the database).
 
@@ -69,23 +69,26 @@ A controller raises a manual finding from the job's **Suspicion logs** tab and c
 
 ## Handover
 
-`site_handover` builds three files per selected site through `src/service/handover/+service.ts`: a JSON bundle (`norbital.field_operations.interoperability.v2`) and headered CSVs for its jobs and photos (always emitting the header row even when a site has zero photos), with site-ID-disambiguated filenames so sites sharing an address never collide.
+`site_handover` builds three files per selected site through `src/service/handover/+service.ts`: a JSON bundle (`norbital.field_operations.interoperability.v2`) and headered CSVs for its jobs and photos (always emitting the header row even when a site has zero photos), with site-ID-disambiguated filenames so sites sharing an address never collide. In the CSVs, text that a spreadsheet would run as a formula starts with an apostrophe.
 
 ## Who may do what
 
 The starting teams are in [`seed/public/sys_team.json`](../seed/public/sys_team.json). An administrator edits them in **Settings → Organization → Teams**. WhatsApp channel opt-in is declared in [`src/+workspace.ts`](../src/+workspace.ts).
 
-| Policy                            | Held by                                                  | Allows                                                                                                                              |
-| --------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `field_ops_controller`            | Field Operations Controllers and Contractor (Controller) | Both apps, every site, job and photo, imports, reviews, handovers; raise and resolve findings                                       |
-| `field_ops_contractor`            | Contractor                                               | Contractor Workspace, only their own jobs and those sites; move status `pending → completed`, summary, charge, location; add photos |
-| `field_ops_system`                | Import, link & handover automations (`system`)           | Run `job_assignments_import_work_orders`, `link_contractor_assignments`, and `site_handover` under system authority                 |
-| `field_ops_whatsapp`              | The WhatsApp envoy (`system`)                            | Read sites and jobs; move any job `pending → completed` with summary, filing nested photos and messages                             |
-| `suspicion_review_automation`     | Review and contractor-link automations (`system`)        | Write photo facts once, backfill scenes, stamp an unchecked job once, link unassigned contractors, add reviews/findings             |
-| `suspicion_resolution_automation` | The resolve automation (`system`)                        | Move an open finding `open → resolved` with `resolved_by` and `resolution`                                                          |
+| Policy                            | Held by                                                  | Allows                                                                                                                                |
+| --------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `field_ops_controller`            | Field Operations Controllers and Contractor (Controller) | Both apps, every site, job and photo, imports, reviews, handovers; raise and resolve findings                                         |
+| `field_ops_contractor`            | Contractor                                               | Contractor Workspace, only their own jobs and those sites; move status `pending ↔ completed`, summary, charge, location; add photos   |
+| `field_ops_system`                | Import, link & handover automations (`system`)           | Run `job_assignments_import_work_orders`, `link_contractor_assignments`, and `site_handover` under system authority                   |
+| `field_ops_whatsapp`              | A WhatsApp envoy in direct messages                      | Read the sender's own jobs and those sites; move them `pending → completed` with summary, filing nested photos and messages           |
+| `field_ops_whatsapp_group`        | A WhatsApp envoy in groups (`system`)                    | Read every job that has a contractor and those sites; move them `pending → completed` with summary, filing nested photos and messages |
+| `suspicion_review_automation`     | Review and contractor-link automations (`system`)        | Write photo facts once, backfill scenes, stamp an unchecked job once, link unassigned contractors, add reviews/findings               |
+| `suspicion_resolution_automation` | The resolve automation (`system`)                        | Move an open finding `open → resolved` with `resolved_by` and `resolution`                                                            |
 
-- **Contractors read a narrower `contractor` query** of each model. It omits photo facts, flags, review stamps and open-finding counts. Contractors have no grant on reviews, findings, or controller automations.
-- **The envoy can file a photo only through a job update**, so each one keeps the message it came from. In a group it acts under its own policy alone; in a direct message it also carries the member's rights.
+- **Contractors read a narrower `contractor` query** of each model. It omits the dispatch contact, photo facts, flags, review stamps and open-finding counts. Contractors have no grant on reviews, findings, or controller automations.
+- **An envoy can file a photo only through a job update**, so each one keeps the message it came from.
+- **In a direct message an envoy acts for the sender.** Under `field_ops_whatsapp` it reaches the jobs assigned to them, and their own policies join it: a controller reaches every job. An administrator's rights never join, so an administrator finds only jobs assigned to them. `field_ops_whatsapp` is a member policy because it names the sender; no team needs it.
+- **In a group an envoy acts for nobody**, so `field_ops_whatsapp` finds nothing there. `field_ops_whatsapp_group` reads the `group` query of a job: the work order and its progress, without the charge, the contact it was sent to or any finding. A job with no contractor stays with the controllers.
 - Rate limits per policy and the workspace theme live in [`src/+workspace.ts`](../src/+workspace.ts).
 
 ## Where the code is

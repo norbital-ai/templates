@@ -3,6 +3,7 @@
 	import { everyPage, type ModelPageContext, type PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
+		Badge,
 		Board,
 		CustomView,
 		enum_text,
@@ -79,12 +80,12 @@
 			{#if row.is_milestone}
 				<Icon name="lucide:diamond" class="size-2.5 shrink-0 text-tone-warning-text" />
 			{:else if row.priority === 'critical' || row.priority === 'high'}
-				<span
-					class="size-1.5 shrink-0 rounded-full {row.priority === 'critical'
-						? 'bg-destructive'
-						: 'bg-warning'}"
-					title={enum_text(row.priority, { t: rawT, model: 'tasks', field: 'priority' })}
-				></span>
+				<Badge
+					variant={row.priority === 'critical' ? 'destructive' : 'warning'}
+					class="shrink-0 px-1 py-0 text-tiny leading-tight"
+				>
+					{enum_text(row.priority, { t: rawT, model: 'tasks', field: 'priority' })}
+				</Badge>
 			{/if}
 			<p
 				class="min-w-0 flex-1 truncate text-xs font-medium leading-tight text-foreground"

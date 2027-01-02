@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Combobox, Icon } from '@norbital-ai/ui';
+	import { Combobox, Icon, Tooltip } from '@norbital-ai/ui';
 	import type { CompanyScope } from './company_scope.svelte.js';
 
 	/** The legal entity picker in an HR Controller page's header; a list it cannot trust says why on the trigger. */
@@ -8,16 +8,23 @@
 		$props();
 </script>
 
-{#snippet failure()}{#if scope.error !== null}<span
-			role="img"
-			title={scope.error}
-			aria-label={scope.error}
-			class="inline-flex shrink-0 text-destructive"
-		>
-			<Icon name="lucide:triangle-alert" class="size-4" />
-		</span>{/if}{/snippet}
+{#snippet failure()}{#if scope.error !== null}<Tooltip text={scope.error}>
+			{#snippet trigger({ props })}
+				<span
+					{...props}
+					role="img"
+					aria-label={scope.error}
+					class="inline-flex shrink-0 text-destructive"
+				>
+					<Icon name="lucide:triangle-alert" class="size-4" />
+				</span>
+			{/snippet}
+		</Tooltip>{/if}{/snippet}
 
-<div class="w-56" {@attach ctx.ui.landmarks?.anchor(scope.entities.length ? landmark : undefined)}>
+<div
+	class="min-w-0 max-w-56 flex-1 basis-48"
+	{@attach ctx.ui.landmarks?.anchor(scope.entities.length ? landmark : undefined)}
+>
 	<Combobox
 		aria-label={ctx.t('component.legal_entity')}
 		options={scope.entities.map((company) => ({ value: company.id, label: company.name }))}

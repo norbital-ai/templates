@@ -23,7 +23,7 @@ export default automation({
 	input: {
 		ids: { kind: 'ref', to: 'project_messages', many: true, optional: true }
 	},
-	policies: ['construction_automation'],
+	policies: ['construction_intake'],
 	concurrency: { max: 1 },
 	run: function* (input, ctx) {
 		if (

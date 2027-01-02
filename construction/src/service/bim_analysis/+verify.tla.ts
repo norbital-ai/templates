@@ -141,6 +141,12 @@ export function bimAnalysisOrchestrationSound() {
 	) {
 		return false;
 	}
+	if (
+		triggerKind === 'system_write' &&
+		(plan.kind !== 'run' || plan.phase !== 'prepare' || plan.writesCost)
+	) {
+		return false;
+	}
 
 	const selMissing = selectProjectsToAnalyze([], 'proj_1');
 	const selSkip = selectProjectsToAnalyze([{ bim_status: 'ready' }], null);

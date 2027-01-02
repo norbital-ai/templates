@@ -24,10 +24,10 @@ with its Kingdee PO, as a sales order does with its SO.
 | ------------------- | ------------------------------------------------------------------------------------------- |
 | Sales               | Customer quotations, agreements, activities, own financial facts                            |
 | Procurement         | Supplier purchase orders and their changes                                                  |
-| Commercial Managers | Approval of orders, edits, draft deletions and credit releases; order audit, void and close |
-| Finance             | Payments, invoices and reports; credit and aging notes; order audit, void and close         |
+| Commercial Managers | Approval of orders, edits, draft deletions and credit releases; order void and close        |
+| Finance             | Payments, invoices and reports; commission runs; order void and close                       |
 | Logistics           | Quantities, delivery evidence and credit-release status                                     |
-| Configurators       | Pricing floors, commission rules, document layouts and commercial settings                  |
+| Configurators       | Pricing floors, commission rules, selling limits, document layouts, payment terms, profiles |
 
 ## What the product must do
 
@@ -64,7 +64,7 @@ In scope:
 - price floors and commission rules;
 - document layouts per case and language, previews and PDFs;
 - Kingdee SQL Server read mirrors and the verified sales- and purchase-order write path;
-- the stock projection of every delivery, and reservations;
+- the stock projection of every delivery in its warehouse, and reservations;
 - stock and its age, AR/AP aging, sales, purchases and commission reports;
 - English and Chinese workspace copy.
 
@@ -84,7 +84,7 @@ Out of scope for the starter:
 - **Source mirrors are read-only.** Only the sync writes them; policies grant members read access.
 - **Native Fuselage controls first.** Use approvals, history, files, runs, policies, kinds and grants before
   adding a parallel mechanism.
-- **Fewer, clearer screens.** One Orders table with direction views; configuration lives in one app.
+- **Fewer, clearer screens.** Sales orders and Purchase orders share one table; configuration lives in one app.
 - **The source tree is the final authority.** These documents describe its contracts and gates.
 
 ## Success

@@ -63,18 +63,19 @@
 			}}
 			columns={[
 				'instrument',
-				'symbol',
-				'asset_class',
-				'quantity',
+				{ field: 'symbol', hide: 'narrow' },
+				{ field: 'asset_class', hide: 'narrow' },
+				{ field: 'quantity', hide: 'narrow' },
 				{ field: 'value_base', kind: { kind: 'money', currency: baseCurrency }, align: 'end' },
 				{
 					field: 'live_value_base',
 					kind: { kind: 'money', currency: baseCurrency, optional: true },
-					align: 'end'
+					align: 'end',
+					hide: 'narrow'
 				},
 				'live_change_pct',
-				'trend',
-				'movement'
+				{ field: 'trend', hide: 'narrow' },
+				{ field: 'movement', hide: 'narrow' }
 			]}
 			toolbar={{
 				title: false,

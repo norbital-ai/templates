@@ -7,12 +7,11 @@
 		EmptyState,
 		format,
 		PhoneVerify,
-		SegmentedControl,
 		StateBadge,
 		SteadyLabel,
 		TableSkeleton
 	} from '@norbital-ai/ui';
-	import { AppShell, Center, Cluster, Scroll, Stack, Surface } from '@norbital-ai/ui/layout';
+	import { AppShell, Center, Cluster, Grid, Scroll, Stack, Surface } from '@norbital-ai/ui/layout';
 	import {
 		everyPage,
 		type AppPageContext,
@@ -112,18 +111,44 @@
 			</p>
 			{#if a.rating === null}
 				<p class="text-body">{t('app.portal.rate')}</p>
-				<SegmentedControl
-					label={t('app.portal.rating_label')}
-					disabled={save.pending}
-					value={selection?.id === a.id ? String(selection.score) : undefined}
-					options={['1', '2', '3', '4', '5'].map((value) => ({
-						value,
-						label: value
-					}))}
-					on_change={(next) => {
-						selection = { id: a.id, score: Number(next) };
-					}}
-				/>
+				<Stack gap="xs">
+					<Grid
+						tracks="repeat(5, minmax(0, 1fr))"
+						gap="xs"
+						role="radiogroup"
+						aria-label={t('app.portal.rating_label')}
+					>
+						{#each [1, 2, 3, 4, 5] as score (score)}
+							{@const picked = selection?.id === a.id && selection.score === score}
+							<button
+								type="button"
+								role="radio"
+								aria-checked={picked}
+								disabled={save.pending}
+								class={[
+									'inline-flex min-h-11 items-center justify-center rounded-control border text-sm font-medium tabular-nums transition-[color,background-color,border-color,transform] active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50',
+									picked
+										? 'border-brand bg-brand text-brand-foreground'
+										: 'border-border-control bg-surface-card text-content-primary hover:border-brand hover:bg-surface-hover active:bg-surface-active'
+								]}
+								onclick={() => {
+									selection = { id: a.id, score };
+								}}
+							>
+								{score}
+							</button>
+						{/each}
+					</Grid>
+					<Cluster
+						justify="between"
+						align="center"
+						gap="xs"
+						class="text-meta text-muted-foreground"
+					>
+						<span>1 · {t('app.portal.rating_poor')}</span>
+						<span>5 · {t('app.portal.rating_excellent')}</span>
+					</Cluster>
+				</Stack>
 				<Button
 					disabled={save.pending || selection?.id !== a.id}
 					onclick={() => {

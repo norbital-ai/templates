@@ -614,7 +614,7 @@ export default messages({
 	'fx.outcome.not_converted': '未转换',
 	'fx.outcome.ended': '未交割（已结束）',
 	'fx.outcome.target_not_paid': '达到目标，不支付',
-	'fx.rates_to_try': '试算汇率（逗号分隔）',
+	'fx.rates_to_try': '试算汇率',
 	'fx.rate': '汇率',
 	'fx.vs_today': '较今日',
 	'fx.usd_result': '收付美元',
@@ -1206,5 +1206,7 @@ export default messages({
 	'automations.month_end_lock.description': '按计算结果生成冻结快照并完成月末结账。',
 	'automations.month_end_unlock.description': '解锁月末报告，使其在重新锁定前跟随实时数据更新。',
 	'automations.purchase_order_read.description': '从采购订单文件自动填写采购订单，供采购员核对。',
-	'integrations.mas_rates.description': '新加坡金融管理局（MAS）发布的每日官方汇率。'
+	'integrations.mas_rates.description': '新加坡金融管理局（MAS）发布的每日官方汇率。',
+	'fx.add_rate': '添加汇率',
+	'fx.remove_rate': '移除 {rate}'
 });

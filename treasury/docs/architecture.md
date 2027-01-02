@@ -139,7 +139,7 @@ other payment date is refused. Finance and Treasury record supplier invoices, an
 was ordered ([invoice checks](reference.md#invoice-checks)).
 
 **Financing requests** ask for a T/T or an LC. `facility_form_read` names each attachment, fills empty fields from the order,
-the proforma and the customer's order, links the purchase order with the same number, and marks the request **To check** when
+the proforma and the customer's order, links the purchase order with the same number that the request's owner created, and marks the request **To check** when
 the papers disagree with it. It never sets the pay-by date. **Download PDF pack** (`facility_form_pack`) joins the request, a
 paper sign-off page and every attachment, up to 4 MiB; it fails rather than leave a file out.
 
@@ -177,7 +177,7 @@ summaries (`errors.month_imported`).
 | Team           | Sees                                                       | Changes                                                                                                                                              |
 | -------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Treasury**   | Everything                                                 | Banks, facilities, lines (except direct moves to `active`/`settled` or settlement fields), advices, rates, hedges, month-end locks; POs and invoices |
-| **Finance**    | Everything                                                 | Earmarks only (while still an earmark), business partners except which banks accept them, purchase orders, invoices, documents                       |
+| **Finance**    | Everything                                                 | Earmarks only (while still an earmark, and never their status), business partners except which banks accept them, invoices and documents on an order |
 | **Purchasing** | Purchasing only; only their own orders, requests and files | Their own orders until the first invoice, their own order documents, their own financing requests                                                    |
 | **View**       | Everything                                                 | Nothing; may download a PDF pack and run read-only report RPCs                                                                                       |
 
@@ -282,4 +282,4 @@ Pure zero-dep domain services (`+service.ts`) paired with colocated TLA+ specs (
 | `seed/public/sys_team.json`       | The four starting teams                                                                                                                                                                                                                      |
 | `seed/+seeder.ts`                 | Names the demo's external data; none of it is in this repository                                                                                                                                                                             |
 | `src/service/**/+*.verify.tla.ts` | Direct-import TLA+ formal verification specs across all nine `src/service/` domains (`attention`, `calculations`, `charges`, `documents`, `fx`, `notes`, `products`, `purchasing`, `treasury`), run with manifest laws via `fuselage verify` |
-| `migrations/`                     | SQL history with its generated `snapshot.json`, `migrations.lock.json`, `physical.json`                                                                                                                                                      |
+| `migrations/`                     | SQL history with its generated `snapshot.json` and `migrations.lock.json`                                                                                                                                                                    |

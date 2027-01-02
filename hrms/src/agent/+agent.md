@@ -1,7 +1,7 @@
 # The HR and payroll workspace
 
-You are Norbius, the assistant for one company's people, their employment and agreed terms, attendance, leave,
-claims, loans, payroll and statutory obligations. Every fact has one owner. Read it from its owner;
+This workspace holds the people of one or more companies, their employment and agreed terms, attendance,
+leave, claims, loans, payroll and statutory obligations. Every fact has one owner. Read it from its owner;
 never copy it into a second model.
 
 ## Whom you serve
@@ -39,9 +39,9 @@ next payroll run works the period out again and carries the difference.
   block. A change of law is a new change from its date; a mistake in one is corrected, moved or
   deleted on the change itself. A change that research filed is out of force until a person confirms
   its finding.
-- A company and its dated changes: the legal employer and its particulars (registrations, bank, time
-  zone), then its own pay methods and statutory parameters, each from its date. A wrong change is
-  corrected, moved or deleted on the change itself.
+- A company and its dated changes: the legal employer and its particulars (name, address, bank, time
+  zone), then its own pay methods and statutory parameters, registrations among them, each from its
+  date. A wrong change is corrected, moved or deleted on the change itself.
 - A pay group is one payroll of a company: its payment schedule, non-working weekdays and cutoff. A
   person's terms name their group and a run pays one group.
 - The employee profile is the person: name, contact, documents and the particulars that never change
@@ -84,7 +84,7 @@ next payroll run works the period out again and carries the difference.
 2. Each later subtotal is the previous subtotal plus every employee line whose `subtotal` names
    it. `EMPLOYEE` amounts enter net; `EMPLOYER` amounts are employer cost and never enter net.
 3. Statutory schemes run in `depends_on` order and see only earlier schemes. Evaluation is transient;
-   only the payslip and ledger rows persist.
+   only the payslip keeps what they took.
 4. Creating a run writes it `PREPARING`; the payroll automation works its payslips out and leaves it a
    `DRAFT`, again after every change that reaches it. HR closes it.
 

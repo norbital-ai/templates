@@ -30,9 +30,9 @@ Each manifest lists the Fuselage capabilities its template demonstrates, so you 
 | `complex_business_logic` | Calculation across many records, such as payroll or credit accruals    | Document Processing, HRMS, Trade Operations, Treasury                                                            |
 | `workflow_approvals`     | Writes held for another team's decision                                | Construction, HRMS, Trade Operations, Treasury                                                                   |
 | `scheduled_automations`  | Work started by a schedule, a deadline or another write                | CRM, Field Operations, Fleet Management, HRMS, Portfolio Manager, Service Scheduling, Trade Operations, Treasury |
-| `ai_classification`      | A model choosing between given answers, with limits on what it decides | Construction, CRM, Document Processing, Field Operations, Portfolio Manager                                      |
-| `document_intelligence`  | Reading PDFs, pictures and sheets, and producing PDFs                  | CRM, Document Processing, HRMS, Portfolio Manager, Trade Operations, Treasury                                    |
-| `browser_automation`     | Research on the web                                                    | CRM, HRMS, Portfolio Manager                                                                                     |
+| `ai_classification`      | A model choosing between given answers, with limits on what it decides | Construction, CRM, Document Processing, Field Operations                                                         |
+| `document_intelligence`  | Reading PDFs, pictures and sheets, and producing PDFs                  | CRM, Document Processing, HRMS, Trade Operations, Treasury                                                       |
+| `browser_automation`     | Research on the web                                                    | HRMS, Portfolio Manager                                                                                          |
 | `channel_integrations`   | WhatsApp, email and other channels, and envoys that answer on them     | Construction, CRM, Document Processing, Field Operations, Service Scheduling                                     |
 | `third_party_saas`       | Custom integrations and syncs with other systems                       | Construction, CRM, Fleet Management, Service Scheduling, Trade Operations, Treasury                              |
 | `gps_geospatial`         | Maps, positions, geofences and travel times                            | Field Operations, Fleet Management, Service Scheduling                                                           |
@@ -58,7 +58,11 @@ bunx fuselage verify    # manifest laws + colocated src/service/**/+verify.tla.t
 bunx fuselage build     # the release in .norbital/
 ```
 
-`fuselage build` also updates `counts` in `norbital.template.json`, and writes the next file under `migrations/` when the schema changed. Commit that SQL with `snapshot.json`, `migrations.lock.json` and `physical.json`. `.norbital/` is generated and never committed.
+`fuselage build` also updates `counts` in `norbital.template.json`, and writes the next file under `migrations/` when the schema changed. Commit that SQL with `snapshot.json` and `migrations.lock.json`. `.norbital/` is generated and never committed.
+
+## Types in an editor
+
+No file holds the workspace's names: `fuselage check` and Norbius have them from the type service, and an editor evaluates them from the models as they are saved (`.norbital/names.fuselage`; while a model is half written, the last ones stay). It needs an editor on TypeScript 7.1 that may run content mappers, in a workspace where `fuselage check` ran once. VS Code: the TypeScript 7 extension, with `"js/ts.experimental.useTsgo": true` and `"js/ts.tsdk.path": "./node_modules/tsrs/tsdk"` in its settings. Any other: the language server `node_modules/tsrs/bin/tsrs --lsp --stdio`, with `runExternalCode: true` in its `initializationOptions`.
 
 ## Checking a change
 

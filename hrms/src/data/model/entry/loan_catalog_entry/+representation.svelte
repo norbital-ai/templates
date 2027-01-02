@@ -2,6 +2,7 @@
 	import {
 		Button,
 		Field,
+		FieldControl,
 		Form,
 		Icon,
 		MoneyInput,
@@ -9,6 +10,7 @@
 		Surface,
 		Table,
 		TimeInput,
+		Tooltip,
 		create_values,
 		toast,
 		use_record_controller,
@@ -469,13 +471,18 @@
 				/>
 			{/snippet}
 			{#snippet removeControl(row: Repayment)}
-				{#if row.payroll_run_id != null}<span
-						role="img"
-						title={ctx.t('entry.included_in_payroll')}
-						aria-label={ctx.t('entry.included_in_payroll')}
-					>
-						<Icon name="lucide:lock-keyhole" class="size-4 text-muted-foreground" />
-					</span>{:else if !locked}<Button
+				{#if row.payroll_run_id != null}<Tooltip text={ctx.t('entry.included_in_payroll')}>
+						{#snippet trigger({ props })}
+							<span
+								{...props}
+								role="img"
+								aria-label={ctx.t('entry.included_in_payroll')}
+								class="inline-flex size-8 items-center justify-center rounded-sm text-muted-foreground pointer-coarse:size-11"
+							>
+								<Icon name="lucide:lock-keyhole" class="size-4" />
+							</span>
+						{/snippet}
+					</Tooltip>{:else if !locked}<Button
 						size="icon"
 						variant="outline"
 						aria-label={ctx.t('loan.remove_repayment')}
@@ -532,24 +539,79 @@
 					{#if loadState.status === 'error'}
 						<p role="alert" class="text-sm text-destructive">{loadState.message}</p>
 					{/if}
-					<Surface tone="card" padding="none" radius="control" class="overflow-hidden">
-						<Bound>
-							<Table
-								{ctx}
-								of={shown}
-								key="loan-repayments-matrix"
-								layout="grid"
-								embedded
-								controlled
-								row_trailing={removeControl}
-								empty={repaymentsEmpty}
-								columns={[
-									{ field: 'amount', label: ctx.t('loan.repayment_amount'), cell: amountCell },
-									{ field: 'paid_on', label: ctx.t('loan.column_date'), cell: dateCell }
-								]}
-							/>
-						</Bound>
-					</Surface>
+					<div class="@container">
+						<div class="hidden @sm:block">
+							<Surface tone="card" padding="none" radius="control" class="overflow-hidden">
+								<Bound>
+									<Table
+										{ctx}
+										of={shown}
+										key="loan-repayments-matrix"
+										layout="grid"
+										embedded
+										controlled
+										row_trailing={removeControl}
+										empty={repaymentsEmpty}
+										columns={[
+											{ field: 'amount', label: ctx.t('loan.repayment_amount'), cell: amountCell },
+											{ field: 'paid_on', label: ctx.t('loan.column_date'), cell: dateCell }
+										]}
+									/>
+								</Bound>
+							</Surface>
+						</div>
+						<div class="@sm:hidden">
+							{#if shown.length === 0}
+								<Surface tone="card" padding="md" radius="control">
+									{@render repaymentsEmpty()}
+								</Surface>
+							{:else}
+								<Stack gap="sm">
+									{#each shown as row, idx (row.key)}
+										<Surface tone="card" padding="sm" radius="control">
+											<Stack gap="sm">
+												<Cluster gap="sm" align="center" justify="between">
+													<span class="text-xs font-medium text-muted-foreground tabular-nums">
+														#{idx + 1}
+													</span>
+													{@render removeControl(row)}
+												</Cluster>
+												<FieldControl
+													id={`loan-repayment-amount-${row.key}`}
+													label={ctx.t('loan.repayment_amount')}
+												>
+													<MoneyInput
+														{ctx}
+														id={`loan-repayment-amount-${row.key}`}
+														scale={2}
+														value={row.amount}
+														readonly={locked}
+														on_change={(next) => {
+															if (typeof next === 'string') updateRow(row.key, { amount: next });
+														}}
+													/>
+												</FieldControl>
+												<FieldControl
+													id={`loan-repayment-date-${row.key}`}
+													label={ctx.t('loan.column_date')}
+												>
+													<TimeInput
+														{ctx}
+														id={`loan-repayment-date-${row.key}`}
+														of="date"
+														precision="month"
+														value={row.paid_on}
+														readonly={locked}
+														on_change={(paid_on: string | null) => updateRow(row.key, { paid_on })}
+													/>
+												</FieldControl>
+											</Stack>
+										</Surface>
+									{/each}
+								</Stack>
+							{/if}
+						</div>
+					</div>
 					<Cluster gap="sm" align="center">
 						{#each problems as problem}<span class="text-xs text-tone-warning-text">
 								{label(problem)}

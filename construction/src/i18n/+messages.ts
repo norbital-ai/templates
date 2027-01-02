@@ -1060,5 +1060,14 @@ export default messages({
 		'OAuth 2.0 Client Secret paired with AUTODESK_CLIENT_ID.',
 	'timeline.collapse': 'Collapse',
 	'timeline.expand': 'Expand',
-	'sustainability.intensity_value': '{value} kgCO₂e/m²'
+	'sustainability.intensity_value': '{value} kgCO₂e/m²',
+	'component.viewer_tools': 'Viewer tools',
+	'component.view_presets': 'Views',
+	'component.focus_short': 'Focus',
+	'component.hide_short': 'Hide',
+	'component.isolate_short': 'Isolate',
+	'bim_settings.material_label': 'Material',
+	'bim_settings.density_label': 'Density (kg/m³)',
+	'bim_settings.service_key_label': 'Service key',
+	'bim_settings.service_terms_label': 'Aliases (comma-separated)'
 });

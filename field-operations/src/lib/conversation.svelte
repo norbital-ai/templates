@@ -11,6 +11,7 @@
 		id: string;
 		name: string;
 		url: string;
+		original_url: string;
 		flags: string[];
 		sender: string;
 		sentAt: string;
@@ -25,7 +26,7 @@
 	}: {
 		ctx: PageContext<'field_ops_controller' | 'field_ops_contractor' | '$approval'>;
 		job: Id<'job_assignments'>;
-		on_open: (photo: { name: string; url: string }) => void;
+		on_open: (photo: { name: string; url: string; original_url?: string }) => void;
 	} = $props();
 
 	const t = ctx.t;
@@ -134,6 +135,7 @@
 					id: String(row.id),
 					name: file.name,
 					url: ctx.file_url(file, { preview: 1024 }),
+					original_url: ctx.file_url(file),
 					flags,
 					sender: message
 						? resolveSender(row.sender_user_id, message.sender_id)
@@ -257,10 +259,11 @@
 										<p class="text-sm whitespace-pre-wrap break-words">{item.text}</p>
 									{/if}
 									{#if item.photos.length > 0}
-										<Grid minimum="compact" gap="xs">
+										<Grid tracks="repeat(auto-fill, minmax(6.5rem, 1fr))" gap="xs">
 											{#each item.photos as photo (photo.id)}
 												<button
 													type="button"
+													class="rounded-md transition-transform active:scale-[0.98]"
 													aria-label={t('component.open_photo', { name: photo.name })}
 													onclick={() => on_open(photo)}
 												>

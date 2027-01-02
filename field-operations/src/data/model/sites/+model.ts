@@ -9,17 +9,17 @@ const jobs = [
 	'description',
 	'assignee_contact'
 ] as const;
-const siteJobs = [
+const contractorSiteJobs = [
 	'title',
 	'nature',
 	'scheduled_for',
 	'status',
 	'assignee_user_id',
-	'assignee_contact',
 	'description',
 	'summary',
 	'completed_at'
 ] as const;
+const siteJobs = [...contractorSiteJobs, 'assignee_contact'] as const;
 type Place = {
 	readonly location?: Point | null;
 	readonly address?: string | null;
@@ -100,10 +100,10 @@ export default model('sites', {
 		row: { fields: 'all' },
 		/** What a review reads of the site its photos should show. */
 		dwelling: { fields: ['name', 'location', 'house_type'] },
-		/** A contractor's view of the sites they work at: the place and the dwelling, never its key. */
+		/** A contractor's view of the sites they work at: the place and the dwelling, never its key or dispatch contact. */
 		contractor: {
 			fields: { exclude: ['site_key'] },
-			job_assignments: { fields: siteJobs }
+			job_assignments: { fields: contractorSiteJobs }
 		}
 	},
 	create: {

@@ -95,7 +95,7 @@
 			{#each activeZones as zone (zone.id)}
 				<button
 					type="button"
-					class="cursor-pointer rounded-control"
+					class="cursor-pointer rounded-control transition-[background-color,transform] hover:bg-surface-hover active:scale-[0.98] active:bg-accent"
 					onclick={() => ctx.open('geofences', zone.id)}
 				>
 					<Badge variant="outline">{zone.code} · {zone.name}</Badge>
@@ -156,74 +156,84 @@
 		</Section>
 		<Section icon="lucide:wallet" name="tco" title={t('section.vehicle_tco')}>
 			<Surface tone="subtle" padding="md" radius="control">
-				<Grid minimum="compact" gap="md" aria-busy={tcoSummary === null}>
+				<Grid as="dl" minimum="compact" data-metrics gap="md" aria-busy={tcoSummary === null}>
 					<Stack gap="xs">
-						<span class="text-meta">{t('tco.total_cost')}</span>
-						{#if tcoSummary === null}
-							<span class="text-metric text-muted-foreground tabular-nums">—</span>
-						{:else}
-							<Show
-								{ctx}
-								kind={{ kind: 'money' }}
-								value={tcoSummary.totalAmount}
-								class="text-metric tabular-nums"
-							/>
-						{/if}
+						<dt class="text-meta">{t('tco.total_cost')}</dt>
+						<dd>
+							{#if tcoSummary === null}
+								<span class="text-metric text-muted-foreground tabular-nums">—</span>
+							{:else}
+								<Show
+									{ctx}
+									kind={{ kind: 'money' }}
+									value={tcoSummary.totalAmount}
+									class="text-metric tabular-nums"
+								/>
+							{/if}
+						</dd>
 					</Stack>
 					<Stack gap="xs">
-						<span class="text-meta">{t('tco.maintenance_cost')}</span>
-						{#if tcoSummary === null}
-							<span class="text-metric text-muted-foreground tabular-nums">—</span>
-						{:else}
-							<Show
-								{ctx}
-								kind={{ kind: 'money' }}
-								value={tcoSummary.maintenanceAmount}
-								class="text-metric tabular-nums"
-							/>
-						{/if}
+						<dt class="text-meta">{t('tco.maintenance_cost')}</dt>
+						<dd>
+							{#if tcoSummary === null}
+								<span class="text-metric text-muted-foreground tabular-nums">—</span>
+							{:else}
+								<Show
+									{ctx}
+									kind={{ kind: 'money' }}
+									value={tcoSummary.maintenanceAmount}
+									class="text-metric tabular-nums"
+								/>
+							{/if}
+						</dd>
 					</Stack>
 					<Stack gap="xs">
-						<span class="text-meta">{t('tco.fuel_cost')}</span>
-						{#if tcoSummary === null}
-							<span class="text-metric text-muted-foreground tabular-nums">—</span>
-						{:else}
-							<Show
-								{ctx}
-								kind={{ kind: 'money' }}
-								value={tcoSummary.fuelAmount}
-								class="text-metric tabular-nums"
-							/>
-						{/if}
+						<dt class="text-meta">{t('tco.fuel_cost')}</dt>
+						<dd>
+							{#if tcoSummary === null}
+								<span class="text-metric text-muted-foreground tabular-nums">—</span>
+							{:else}
+								<Show
+									{ctx}
+									kind={{ kind: 'money' }}
+									value={tcoSummary.fuelAmount}
+									class="text-metric tabular-nums"
+								/>
+							{/if}
+						</dd>
 					</Stack>
 					<Stack gap="xs">
-						<span class="text-meta">{t('tco.incident_cost')}</span>
-						{#if tcoSummary === null}
-							<span class="text-metric text-muted-foreground tabular-nums">—</span>
-						{:else}
-							<Show
-								{ctx}
-								kind={{ kind: 'money' }}
-								value={tcoSummary.incidentAmount}
-								class="text-metric tabular-nums"
-							/>
-						{/if}
+						<dt class="text-meta">{t('tco.incident_cost')}</dt>
+						<dd>
+							{#if tcoSummary === null}
+								<span class="text-metric text-muted-foreground tabular-nums">—</span>
+							{:else}
+								<Show
+									{ctx}
+									kind={{ kind: 'money' }}
+									value={tcoSummary.incidentAmount}
+									class="text-metric tabular-nums"
+								/>
+							{/if}
+						</dd>
 					</Stack>
 					<Stack gap="xs">
-						<span class="text-meta">{t('tco.avg_efficiency')}</span>
-						<span class="text-metric tabular-nums">
+						<dt class="text-meta">{t('tco.avg_efficiency')}</dt>
+						<dd class="text-metric tabular-nums">
 							{tcoSummary?.avgKmPerLiter ? `${tcoSummary.avgKmPerLiter} km/L` : '—'}
-						</span>
+						</dd>
 					</Stack>
 					<Stack gap="xs">
-						<span class="text-meta">{t('tco.cost_per_km')}</span>
-						{#if tcoSummary?.costPerKm != null}
-							<span class="text-metric tabular-nums">
-								<Show {ctx} kind={{ kind: 'money' }} value={tcoSummary.costPerKm} />/km
-							</span>
-						{:else}
-							<span class="text-metric tabular-nums">—</span>
-						{/if}
+						<dt class="text-meta">{t('tco.cost_per_km')}</dt>
+						<dd>
+							{#if tcoSummary?.costPerKm != null}
+								<span class="text-metric tabular-nums">
+									<Show {ctx} kind={{ kind: 'money' }} value={tcoSummary.costPerKm} />/km
+								</span>
+							{:else}
+								<span class="text-metric tabular-nums">—</span>
+							{/if}
+						</dd>
 					</Stack>
 				</Grid>
 			</Surface>

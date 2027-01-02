@@ -154,6 +154,7 @@ export default model('job_assignments', {
 				'scheduled_for',
 				'description',
 				'status',
+				'amount_charged',
 				'summary',
 				'location',
 				'suspicion_checked_at'
@@ -170,6 +171,20 @@ export default model('job_assignments', {
 					'open_findings'
 				]
 			}
+		},
+		/** What a WhatsApp group is told of a job: the work order and its progress, never the charge. */
+		group: {
+			fields: [
+				'site_id',
+				'title',
+				'nature',
+				'scheduled_for',
+				'description',
+				'assignee_user_id',
+				'status',
+				'completed_at',
+				'summary'
+			]
 		}
 	},
 	create: {

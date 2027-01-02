@@ -1,13 +1,13 @@
 import { policy } from '@norbital-ai/fuselage';
 
 /**
- * Background work held by no user team: lead import/research, outreach launch/sync, message filing/replies,
- * follow-up reminders, meeting transcription, evidence extraction, and Google Doc meeting notes.
+ * Background work held by no user team: lead import/research, outreach launch/sync, message capture/replies,
+ * follow-up reminders, meeting transcription and evidence extraction.
  */
 export default policy({
 	audience: 'system',
 	description:
-		'Background work: import and research leads, launch and sync outreach cohorts, send messages, remind follow-up owners, file new client conversations, transcribe meetings, and write them into their Google Docs.',
+		'Background work: import and research leads, launch and sync outreach cohorts, capture and send messages, remind follow-up owners, transcribe meetings, and extract scopes and profiles.',
 	grants: {
 		companies: { read: true, create: {}, update: {} },
 		project_documents: { read: { history: true } },

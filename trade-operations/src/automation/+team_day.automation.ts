@@ -26,6 +26,16 @@ export default automation({
 	policies: ['reports'],
 	starters: ['manager', 'sales', 'sales_all_orders'],
 	run: function* ({ owner, on, order }, ctx) {
+		if (ctx.trigger.kind !== 'person' || ctx.starter === null) {
+			return yield* ctx.refuse('errors.sales_scope');
+		}
+		if (
+			!ctx.starter.policies.includes('manager') &&
+			!ctx.starter.policies.includes('sales_all_orders') &&
+			owner !== ctx.starter.id
+		) {
+			return yield* ctx.refuse('errors.sales_scope');
+		}
 		const sys_user = yield* ctx.query.sys_user({
 			name: 'default',
 			where: { id: { eq: owner } },

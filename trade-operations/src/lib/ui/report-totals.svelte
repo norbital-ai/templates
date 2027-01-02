@@ -1,8 +1,7 @@
 <script lang="ts">
 	// What a report adds up to: each figure under its label, a line a currency or unit. While a report loads its lines
 	// stay with dashes in their place, so nothing moves when they arrive.
-	import { cn } from '@norbital-ai/ui';
-	import { Stack } from '@norbital-ai/ui/layout';
+	import { Grid, Stack } from '@norbital-ai/ui/layout';
 
 	/** What one currency or unit adds up to. */
 	type TotalsRow = {
@@ -27,43 +26,33 @@
 			? last.map((row) => ({ ...row, figures: row.figures.map(({ label }) => ({ label, value })) }))
 			: [{ key: '', figures: labels.map((label) => ({ label, value })) }];
 	});
-	const across = $derived(Math.max(...shown.map(({ figures }) => figures.length)));
 </script>
 
 <div
 	aria-busy={rows === null}
 	class="@container min-w-0 shrink-0 rounded-control border border-border bg-surface-card px-4 py-2"
-	style:--across={across}
 >
 	<Stack gap="xs">
 		{#each shown as row, index (row.key)}
-			<dl
-				class={cn(
-					across <= 3
-						? 'grid grid-cols-2 gap-x-4 gap-y-1 @md:grid-cols-[repeat(var(--across),minmax(0,1fr))]'
-						: 'grid grid-cols-2 gap-x-4 gap-y-1 @xl:grid-cols-[repeat(var(--across),minmax(0,1fr))]',
-					index > 0 &&
-						(across <= 3 ? '@max-md:border-t @max-md:pt-1' : '@max-xl:border-t @max-xl:pt-1')
-				)}
+			<Grid
+				as="dl"
+				minimum="compact"
+				gap="md"
+				row_gap="xs"
+				data-metrics
+				class={index > 0 ? 'border-t border-border/60 pt-1.5' : undefined}
 			>
 				{#each row.figures as figure (figure.label)}
 					<div class="min-w-0">
-						<!-- said once, over the first line -->
-						<dt
-							class={cn(
-								'truncate text-xs text-muted-foreground',
-								index > 0 && (across <= 3 ? '@md:sr-only' : '@xl:sr-only')
-							)}
-							title={figure.label}
-						>
+						<dt class="text-xs text-muted-foreground break-words">
 							{figure.label}
 						</dt>
-						<dd class="truncate text-sm font-medium tabular-nums" title={figure.value}>
+						<dd class="text-sm font-medium tabular-nums break-words">
 							{figure.value}
 						</dd>
 					</div>
 				{/each}
-			</dl>
+			</Grid>
 		{/each}
 	</Stack>
 </div>

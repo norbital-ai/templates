@@ -34,7 +34,6 @@
 		Center,
 		Cluster,
 		Grid,
-		Inline,
 		Scroll,
 		Stack,
 		Surface
@@ -117,12 +116,17 @@
 	const known = $derived(customers?.current?.rows[0]);
 
 	let service = $state<Id<'services'> | null>(null);
+	let verifySection = $state<HTMLElement | null>(null);
+	const selectedCatalog = $derived(catalogRows?.find((item) => item.id === service));
 	const serviceGroup = create_radio_group({
 		items: () => (catalogRows ?? []).map((item) => item.id),
 		value: () => service ?? undefined,
 		on_change: (next) => {
 			const match = catalogRows?.find((item) => item.id === next);
-			if (match !== undefined) service = match.id;
+			if (match !== undefined) {
+				service = match.id;
+				verifySection?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+			}
 		},
 		orientation: 'both'
 	});
@@ -349,7 +353,7 @@
 				<Surface as="header" tone="subtle" padding="sm" radius="control">
 					<Stack gap="sm">
 						<p class="text-meta text-muted-foreground" data-portal-org>{ctx.org.name}</p>
-						<Inline as="ol" gap="lg" class="text-meta" aria-label={t('app.portal.title')}>
+						<Cluster as="ol" gap="sm" class="text-meta" aria-label={t('app.portal.title')}>
 							{#each STEPS as s, i (s)}
 								<li
 									aria-current={wizard._tag === s ? 'step' : undefined}
@@ -358,7 +362,7 @@
 									{i + 1}. {t(`app.portal.step_${s}`)}
 								</li>
 							{/each}
-						</Inline>
+						</Cluster>
 					</Stack>
 				</Surface>
 
@@ -389,10 +393,10 @@
 												{@attach serviceGroup.item(item.id)}
 												pad="sm"
 												class={[
-													'rounded-control border text-left transition-colors',
+													'rounded-control border text-left transition-[color,background-color,border-color,transform] active:scale-[0.99]',
 													selected
 														? 'border-brand bg-surface-hover'
-														: 'border-border-control bg-surface-card hover:bg-surface-hover'
+														: 'border-border-control bg-surface-card hover:bg-surface-hover active:bg-surface-active'
 												]}
 											>
 												<Stack gap="xs">
@@ -431,8 +435,16 @@
 								</Stack>
 							{/if}
 
-							<Stack gap="sm">
-								<p class="text-body text-muted-foreground">{t('app.portal.verify_to_book')}</p>
+							<Stack bind:ref={verifySection} gap="sm">
+								{#if selectedCatalog !== undefined}
+									<Surface tone="subtle" padding="sm" radius="control" class="ring-1 ring-brand/40">
+										<p class="text-label">
+											{t('app.portal.verify_to_book_selected', { service: selectedCatalog.name })}
+										</p>
+									</Surface>
+								{:else}
+									<p class="text-body text-muted-foreground">{t('app.portal.verify_to_book')}</p>
+								{/if}
 								<PhoneVerify {ctx} session={ctx.session} />
 							</Stack>
 						</Stack>
@@ -518,6 +530,7 @@
 									<Input
 										id={`${uid}-name`}
 										autocomplete="name"
+										enterkeyhint="next"
 										value={name}
 										oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
 											nameOverride = e.currentTarget.value;
@@ -529,6 +542,9 @@
 										id={`${uid}-email`}
 										type="email"
 										autocomplete="email"
+										autocapitalize="none"
+										autocorrect="off"
+										enterkeyhint="next"
 										value={email}
 										oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
 											emailOverride = e.currentTarget.value;
@@ -665,10 +681,12 @@
 							<Surface tone="card" padding="md" radius="control">
 								<Stack as="dl" gap="sm" divided class="text-body">
 									{#each summary as row (row.label)}
-										<Grid tracks="auto minmax(6rem,8rem) minmax(0,1fr)" gap="sm" align="center">
+										<Grid tracks="auto minmax(0,1fr)" gap="sm" align="start">
 											<Icon name={row.icon} class="size-4 shrink-0 text-muted-foreground" />
-											<dt class="text-muted-foreground">{row.label}</dt>
-											<dd class="min-w-0 text-label">{row.value}</dd>
+											<Grid minimum="compact" gap="xs" align="start">
+												<dt class="text-muted-foreground">{row.label}</dt>
+												<dd class="min-w-0 text-label break-words">{row.value}</dd>
+											</Grid>
 										</Grid>
 									{/each}
 								</Stack>

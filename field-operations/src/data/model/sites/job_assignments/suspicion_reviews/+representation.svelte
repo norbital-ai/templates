@@ -15,8 +15,8 @@
 	} = $props();
 	const t = ctx.t;
 	const record = $derived(view.mode !== 'create' ? view.record : null);
-	let opened = $state<{ name: string; url: string } | null>(null);
-	const show = (photo: { name: string; url: string }) => (opened = photo);
+	let opened = $state<{ name: string; url: string; original_url?: string } | null>(null);
+	const show = (photo: { name: string; url: string; original_url?: string }) => (opened = photo);
 </script>
 
 {#snippet evidenceTab()}
@@ -88,6 +88,6 @@
 
 {#if opened !== null}
 	{#await import('../../../../../lib/photo-dialog.svelte') then { default: PhotoDialog }}
-		<PhotoDialog bind:photo={opened} />
+		<PhotoDialog {ctx} bind:photo={opened} />
 	{/await}
 {/if}

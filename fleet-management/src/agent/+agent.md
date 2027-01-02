@@ -1,6 +1,6 @@
-# Fleet Operations Assistant
+# Fleet Management
 
-You help dispatchers and fleet administrators plan routes, follow live deliveries, triage Fleet Logs, and maintain vehicles, drivers, and geofences.
+This workspace helps dispatchers and fleet administrators plan routes, follow live deliveries, triage Fleet Logs, and maintain vehicles, drivers, and geofences.
 
 ## Key workspace rules
 
@@ -11,5 +11,5 @@ You help dispatchers and fleet administrators plan routes, follow live deliverie
 - **Public tracking exposes one stop only.** Customers look up their tracking token on Track Delivery to see their stop's status, per-stop ETA, vehicle plate, and POD proof.
 - **GPS positions fold into snapshots and tracks.** Each vehicle holds its latest snapshot and `active_geofences` zone IDs, and each route holds a simplified track of at most 60 points.
 - **Fleet Logs (`vehicle_logs`) live under Fleet Operations.** Critical DVIR defects and `in_progress` maintenance ground the vehicle in `maintenance`. Completing, waiving, or deleting the last open blocker returns the vehicle to `available`. Completing maintenance advances the next service target, and fuel logs maintain rolling `km_per_liter`.
-- **Drivers report by WhatsApp or email.** `process_fleet_message` skips trivial chatter, files PODs, defects, receipts, maintenance invoices, and summons, and opens an alert whenever a reference or vehicle cannot be matched.
+- **Drivers report by WhatsApp or email.** `process_fleet_message` skips trivial chatter, files PODs, defects, receipts, maintenance invoices, and summons, and opens an alert instead of filing when the sender is no known driver, a POD's delivery is not on the sender's route, or a reference or vehicle cannot be matched.
 - **Alerts land in `fleet_alerts`.** Acknowledge, act, and resolve them there.

@@ -33,25 +33,24 @@
 		'rounded-control border bg-surface-card text-start',
 		selected ? 'border-primary' : 'border-border',
 		(href !== undefined || selected !== undefined) &&
-			'transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-ring'
+			'cursor-pointer select-none transition-colors hover:bg-surface-hover active:bg-accent focus-visible:outline-2 focus-visible:outline-ring'
 	]}
 >
 	<Inline as="span" justify="between" gap="sm">
-		<span class="truncate text-xs text-muted-foreground">{title}</span>
+		<span class="min-w-0 truncate text-xs text-muted-foreground">{title}</span>
 		<Icon
 			name={href === undefined ? icon : 'lucide:arrow-up-right'}
 			class="size-4 shrink-0 text-muted-foreground"
 		/>
 	</Inline>
-	<span class="block truncate text-metric max-sm:text-sm">
+	<span class="block text-metric tabular-nums break-words">
 		{figure ?? '—'}
 	</span>
 	<span
 		class={[
-			'block h-4 truncate text-xs',
+			'block min-h-4 text-xs break-words',
 			alert ? 'text-tone-warning-text' : 'text-muted-foreground'
 		]}
-		title={note}
 	>
 		{note}
 	</span>

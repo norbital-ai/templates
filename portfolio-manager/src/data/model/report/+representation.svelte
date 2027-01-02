@@ -10,14 +10,19 @@
 		ReadonlyMarkdown,
 		RecordShell,
 		RunStatus,
+		Section,
 		Surface,
+		Table,
+		Tabs,
 		format,
-		use_act
+		use_act,
+		type ShowProps
 	} from '@norbital-ai/ui';
-	import { Bound, Center, Inline, Stack } from '@norbital-ai/ui/layout';
+	import { Bound, Center, Cluster, Stack } from '@norbital-ai/ui/layout';
 	import {
 		assetClassLabel,
 		callLabel,
+		callVariant,
 		formatSignedPct,
 		pressureLabel,
 		trendLabel
@@ -68,80 +73,50 @@
 		return (counts.get(baseName) ?? 0) > 1 ? `${baseName} (${one.currency})` : baseName;
 	};
 
-	const currencyTable = (
+	const currencyRowsOf = (
 		base: string,
 		exposure: NonNullable<ReportRecord['exposure']>,
 		rates: NonNullable<ReportRecord['fx_used']>
 	) =>
-		[
-			`| ${t('component.report_currency')} | ${t('component.report_rate', { base })} | ${t('component.report_value', { base })} | ${t('component.report_share')} |`,
-			'| --- | ---: | ---: | ---: |',
-			...exposure.map((one) => {
-				const rate =
-					one.currency === base
-						? '1'
-						: rates.find((r) => r.pair === `${one.currency}/${base}`)?.rate;
-				return `| ${one.currency} | ${rate ?? '—'} | ${decimal(one.value)} | ${one.weight}% |`;
-			})
-		].join('\n');
+		exposure.map((one) => ({
+			id: one.currency,
+			currency: one.currency,
+			rate:
+				one.currency === base
+					? '1'
+					: (rates.find((r) => r.pair === `${one.currency}/${base}`)?.rate ?? '—'),
+			value: decimal(one.value),
+			share: `${one.weight}%`
+		}));
 
-	const positionTable = (
-		base: string,
+	const positionRowsOf = (
 		rows: NonNullable<ReportRecord['positions']>,
 		counts: ReadonlyMap<string, number>
 	) =>
-		[
-			`| ${[
-				t('component.report_position'),
-				t('component.report_value', { base }),
-				t('component.report_share'),
-				t('component.report_change'),
-				t('component.report_pnl_column', { base }),
-				t('component.report_pnl_pct'),
-				t('component.report_call')
-			].join(' | ')} |`,
-			'| --- | ---: | ---: | ---: | ---: | ---: | --- |',
-			...rows.map(
-				(one) =>
-					`| ${[
-						positionLabel(one, counts).replaceAll('|', '\\|'),
-						decimal(one.value),
-						`${one.weight}%`,
-						formatSignedPct(one.change_pct),
-						one.pnl == null ? '—' : decimal(one.pnl),
-						formatSignedPct(one.pnl_pct),
-						callLabel(t, one.call)
-					].join(' | ')} |`
-			)
-		].join('\n');
+		rows.map((one) => ({
+			id: one.holding_id,
+			holding_id: one.holding_id,
+			position: positionLabel(one, counts),
+			value: decimal(one.value),
+			share: `${one.weight}%`,
+			change_pct: formatSignedPct(one.change_pct),
+			pnl: one.pnl == null ? '—' : decimal(one.pnl),
+			pnl_pct: formatSignedPct(one.pnl_pct),
+			call: one.call ?? null
+		}));
 
-	const marketTable = (rows: NonNullable<ReportRecord['markets']>) =>
-		[
-			`| ${[
-				t('component.report_instrument'),
-				t('component.report_level'),
-				t('component.report_change'),
-				t('component.report_week'),
-				t('component.report_month'),
-				t('component.report_year'),
-				t('component.report_trend_column'),
-				t('component.report_pressure')
-			].join(' | ')} |`,
-			'| --- | ---: | ---: | ---: | ---: | ---: | --- | --- |',
-			...rows.map(
-				(one) =>
-					`| ${[
-						one.instrument.replaceAll('|', '\\|'),
-						decimal(one.level),
-						formatSignedPct(one.change_pct),
-						formatSignedPct(one.change_1w_pct),
-						formatSignedPct(one.change_1m_pct),
-						formatSignedPct(one.change_1y_pct),
-						trendLabel(t, one.trend),
-						pressureLabel(t, one.pressure)
-					].join(' | ')} |`
-			)
-		].join('\n');
+	const marketRowsOf = (rows: NonNullable<ReportRecord['markets']>) =>
+		rows.map((one, idx) => ({
+			id: `${one.instrument}-${idx}`,
+			instrument: one.instrument,
+			level: decimal(one.level),
+			change_pct: formatSignedPct(one.change_pct),
+			change_1w_pct: formatSignedPct(one.change_1w_pct),
+			change_1m_pct: formatSignedPct(one.change_1m_pct),
+			change_1y_pct: formatSignedPct(one.change_1y_pct),
+			trend: trendLabel(t, one.trend),
+			pressure: pressureLabel(t, one.pressure)
+		}));
 
 	const sourcesList = (sources: NonNullable<ReportRecord['sources']>) =>
 		sources
@@ -154,31 +129,7 @@
 			})
 			.join('\n');
 
-	const partsOf = (report: ReportRecord, counts: ReadonlyMap<string, number>) => [
-		{ title: t('component.report_contents'), body: report.summary },
-		...((report.exposure ?? []).length > 0
-			? [
-					{
-						title: t('component.report_currencies'),
-						body: currencyTable(report.base_currency, report.exposure ?? [], report.fx_used ?? [])
-					}
-				]
-			: []),
-		{
-			title: t('component.report_markets'),
-			body: [
-				...((report.markets ?? []).length > 0 ? [marketTable(report.markets ?? [])] : []),
-				report.market_view ?? ''
-			].join('\n\n')
-		},
-		...((report.positions ?? []).length > 0
-			? [
-					{
-						title: t('component.report_positions'),
-						body: positionTable(report.base_currency, report.positions ?? [], counts)
-					}
-				]
-			: []),
+	const analysisPartsOf = (report: ReportRecord, counts: ReadonlyMap<string, number>) => [
 		...(report.positions ?? []).flatMap((item) =>
 			item.analysis && item.call && item.headline
 				? [
@@ -206,14 +157,20 @@
 	};
 </script>
 
-{#snippet part(one: ReturnType<typeof partsOf>[number] | undefined)}
-	{#if one !== undefined}
-		<Stack as="section" gap="xs">
-			{#if 'over' in one}<p class="text-overline">{one.over}</p>{/if}
-			<h2 class="text-heading">{one.title}</h2>
-			<ReadonlyMarkdown value={one.body} />
-		</Stack>
+{#snippet callBadge({ value }: { value: ShowProps['value'] })}
+	{#if typeof value === 'string'}
+		<Badge variant={callVariant(value)}>{callLabel(t, value)}</Badge>
+	{:else}
+		<span class="text-muted-foreground">—</span>
 	{/if}
+{/snippet}
+
+{#snippet part(one: { readonly title: string; readonly body: string; readonly over?: string })}
+	<Stack as="section" gap="xs">
+		{#if one.over}<p class="text-overline">{one.over}</p>{/if}
+		<h2 class="text-heading">{one.title}</h2>
+		<ReadonlyMarkdown value={one.body} />
+	</Stack>
 {/snippet}
 
 {#if view.mode === 'create'}
@@ -225,13 +182,24 @@
 		map.set(key, (map.get(key) ?? 0) + 1);
 		return map;
 	}, new Map<string, number>())}
-	{@const [contents, ...rest] = partsOf(report, nameCounts)}
+	{@const currencyRows = currencyRowsOf(
+		report.base_currency,
+		report.exposure ?? [],
+		report.fx_used ?? []
+	)}
+	{@const marketRows = marketRowsOf(report.markets ?? [])}
+	{@const positionRows = positionRowsOf(report.positions ?? [], nameCounts)}
+	{@const analysisParts = analysisPartsOf(report, nameCounts)}
 	{@const pnlSeries = (report.positions ?? [])
 		.filter((one) => one.pnl !== null)
 		.map((one) => ({
 			instrument: positionLabel(one, nameCounts),
 			profit_and_loss: Number(one.pnl)
 		}))}
+	{@const allocationSummary = (report.allocation ?? [])
+		.slice(0, 2)
+		.map((one) => `${assetClassLabel(t, one.label)} ${one.weight}%`)
+		.join(' · ')}
 
 	{#snippet reportActions()}
 		{#if pdfCtx !== null}
@@ -269,7 +237,7 @@
 							size="icon"
 							class="text-tone-warning-text"
 							aria-label={t('component.warnings.title', { count: report.warnings?.length ?? 0 })}
-							title={t('component.warnings.title', { count: report.warnings?.length ?? 0 })}
+							hint={t('component.warnings.title', { count: report.warnings?.length ?? 0 })}
 						>
 							<Icon name="lucide:triangle-alert" class="size-4" />
 						</Button>
@@ -279,7 +247,7 @@
 					<Alert.Root variant="warning">
 						<Alert.Description>
 							<Stack gap="sm">
-								<Inline justify="between" align="center" gap="sm">
+								<Cluster justify="between" align="center" gap="sm">
 									<span>
 										{t('component.warnings.title', { count: (report.warnings ?? []).length })}
 									</span>
@@ -290,7 +258,7 @@
 									>
 										{t('component.run_report')}
 									</Button>
-								</Inline>
+								</Cluster>
 								<Stack as="ul" gap="xs">
 									{#each report.warnings ?? [] as warning, index (index)}
 										<li>
@@ -309,6 +277,146 @@
 		{/if}
 	{/snippet}
 
+	{#snippet positionsTab()}
+		<Table
+			{ctx}
+			embedded
+			of={positionRows}
+			on_open={(row) => ctx.open('holding', row.holding_id)}
+			columns={[
+				{ field: 'position', label: t('component.report_position') },
+				{
+					field: 'value',
+					label: t('component.report_value', { base: report.base_currency }),
+					align: 'end'
+				},
+				{
+					field: 'share',
+					label: t('component.report_share'),
+					align: 'end',
+					hide: 'narrow'
+				},
+				{
+					field: 'change_pct',
+					label: t('component.report_change'),
+					align: 'end',
+					hide: 'narrow'
+				},
+				{
+					field: 'pnl',
+					label: t('component.report_pnl_column', { base: report.base_currency }),
+					align: 'end'
+				},
+				{
+					field: 'pnl_pct',
+					label: t('component.report_pnl_pct'),
+					align: 'end',
+					hide: 'narrow'
+				},
+				{ field: 'call', label: t('component.report_call'), cell: callBadge }
+			]}
+		/>
+	{/snippet}
+
+	{#snippet marketsTab()}
+		<Stack gap="sm">
+			{#if marketRows.length > 0}
+				<Table
+					{ctx}
+					embedded
+					of={marketRows}
+					columns={[
+						{ field: 'instrument', label: t('component.report_instrument') },
+						{ field: 'level', label: t('component.report_level'), align: 'end' },
+						{ field: 'change_pct', label: t('component.report_change'), align: 'end' },
+						{
+							field: 'change_1w_pct',
+							label: t('component.report_week'),
+							align: 'end',
+							hide: 'narrow'
+						},
+						{
+							field: 'change_1m_pct',
+							label: t('component.report_month'),
+							align: 'end',
+							hide: 'narrow'
+						},
+						{
+							field: 'change_1y_pct',
+							label: t('component.report_year'),
+							align: 'end',
+							hide: 'narrow'
+						},
+						{ field: 'trend', label: t('component.report_trend_column') },
+						{ field: 'pressure', label: t('component.report_pressure'), hide: 'narrow' }
+					]}
+				/>
+			{/if}
+			{#if report.market_view}
+				<ReadonlyMarkdown value={report.market_view} />
+			{/if}
+		</Stack>
+	{/snippet}
+
+	{#snippet currenciesTab()}
+		<Table
+			{ctx}
+			embedded
+			of={currencyRows}
+			columns={[
+				{ field: 'currency', label: t('component.report_currency') },
+				{
+					field: 'rate',
+					label: t('component.report_rate', { base: report.base_currency }),
+					align: 'end',
+					hide: 'narrow'
+				},
+				{
+					field: 'value',
+					label: t('component.report_value', { base: report.base_currency }),
+					align: 'end'
+				},
+				{ field: 'share', label: t('component.report_share'), align: 'end' }
+			]}
+		/>
+	{/snippet}
+
+	{@const tableTabs = [
+		...(positionRows.length > 0
+			? [
+					{
+						name: 'positions',
+						title: t('component.report_positions'),
+						icon: 'lucide:briefcase',
+						count: positionRows.length,
+						body: positionsTab
+					}
+				]
+			: []),
+		...(marketRows.length > 0 || report.market_view
+			? [
+					{
+						name: 'markets',
+						title: t('component.report_markets'),
+						icon: 'lucide:globe',
+						...(marketRows.length > 0 ? { count: marketRows.length } : {}),
+						body: marketsTab
+					}
+				]
+			: []),
+		...(currencyRows.length > 0
+			? [
+					{
+						name: 'currencies',
+						title: t('component.report_currencies'),
+						icon: 'lucide:coins',
+						count: currencyRows.length,
+						body: currenciesTab
+					}
+				]
+			: [])
+	]}
+
 	<RecordShell
 		{ctx}
 		of="report"
@@ -322,7 +430,7 @@
 	>
 		<Center as="article" measure="wide" layout="stack" gap="lg">
 			<ReadonlyMarkdown value={`**${report.headline}**`} />
-			{@render part(contents)}
+			{@render part({ title: t('component.report_contents'), body: report.summary })}
 			<Stack as="section" gap="md">
 				<h2 class="text-heading">{t('component.report_book')}</h2>
 				{#if past?.error}
@@ -345,38 +453,59 @@
 					</Bound>
 				{/if}
 				{#if (report.allocation ?? []).length > 0}
-					<Bound height="18rem">
-						<Chart
-							{ctx}
-							of={(report.allocation ?? []).map((one) => ({
-								label: assetClassLabel(t, one.label),
-								weight: Number(one.weight)
-							}))}
-							x="label"
-							y="weight"
-							kind="bar"
-							orientation="horizontal"
-							title={t('component.report_allocation')}
-							series_styles={{ weight: { label: t('component.report_share') } }}
-						/>
-					</Bound>
+					<Section
+						name="allocation"
+						icon="lucide:pie-chart"
+						title={t('component.report_allocation')}
+						default_open={false}
+						summary={allocationSummary}
+					>
+						<Bound height="18rem">
+							<Chart
+								{ctx}
+								of={(report.allocation ?? []).map((one) => ({
+									label: assetClassLabel(t, one.label),
+									weight: Number(one.weight)
+								}))}
+								x="label"
+								y="weight"
+								kind="bar"
+								orientation="horizontal"
+								title={t('component.report_allocation')}
+								series_styles={{ weight: { label: t('component.report_share') } }}
+							/>
+						</Bound>
+					</Section>
 				{/if}
 				{#if pnlSeries.length > 0}
-					<Bound height="18rem">
-						<Chart
-							{ctx}
-							of={pnlSeries}
-							x="instrument"
-							y="profit_and_loss"
-							kind="bar"
-							orientation="horizontal"
-							title={t('component.report_pnl', { currency: report.base_currency })}
-							series_styles={{ profit_and_loss: { label: t('component.dashboard.pnl') } }}
-						/>
-					</Bound>
+					<Section
+						name="pnl"
+						icon="lucide:bar-chart-3"
+						title={t('component.report_pnl', { currency: report.base_currency })}
+						default_open={false}
+						summary={t('component.report_pnl_summary', { count: pnlSeries.length })}
+					>
+						<Bound height="18rem">
+							<Chart
+								{ctx}
+								of={pnlSeries}
+								x="instrument"
+								y="profit_and_loss"
+								kind="bar"
+								orientation="horizontal"
+								title={t('component.report_pnl', { currency: report.base_currency })}
+								series_styles={{ profit_and_loss: { label: t('component.dashboard.pnl') } }}
+							/>
+						</Bound>
+					</Section>
 				{/if}
 			</Stack>
-			{#each rest as one, index (index)}
+
+			{#if tableTabs.length > 0}
+				<Tabs tabs={tableTabs} />
+			{/if}
+
+			{#each analysisParts as one, index (index)}
 				{@render part(one)}
 			{/each}
 		</Center>

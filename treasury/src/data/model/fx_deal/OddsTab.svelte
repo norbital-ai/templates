@@ -120,13 +120,13 @@
 	{:else if !plain.ok}
 		<p class="text-meta">{t(`fx.odds.${plain.reason}`)}</p>
 	{:else if view !== null && view.spot !== null}
-		<Grid minimum="compact">
+		<Grid as="dl" minimum="compact" data-metrics>
 			{#each [[t('fx.p_knock_out'), range((o) => o.p_knock_out)], [t('fx.p_target'), range((o) => o.p_target)], [t('fx.p_pays'), range((o) => o.p_pays)], [t('fx.typical'), range((o) => o.typical, true)], [t('fx.bad_case'), range((o) => o.bad, true)], [t('fx.p_convert'), range((o) => o.p_convert)]] as const as [title, value] (title)}
 				{#if value !== '—'}
 					<Surface tone="card" padding="md" radius="control">
 						<Stack gap="xs">
-							<p class="text-meta">{title}</p>
-							<p class="text-metric tabular-nums">{value}</p>
+							<dt class="text-meta">{title}</dt>
+							<dd class="text-metric tabular-nums">{value}</dd>
 						</Stack>
 					</Surface>
 				{/if}
@@ -136,9 +136,12 @@
 		{#each pointsToWeigh(deal, view.open, view.spot, plain.odds, view.remaining_usd, today) as p (p.key)}
 			<Alert.Root variant={p.warn ? 'warning' : 'default'}>
 				<Alert.Description>
-					<Inline gap="xs" align="center">
-						<Icon name={p.warn ? 'lucide:triangle-alert' : 'lucide:check'} class="size-4" />
-						<span>{t(p.key, p.values)}</span>
+					<Inline gap="xs" align="start">
+						<Icon
+							name={p.warn ? 'lucide:triangle-alert' : 'lucide:check'}
+							class="relative top-0.5 size-4 shrink-0"
+						/>
+						<span class="min-w-0 flex-1">{t(p.key, p.values)}</span>
 					</Inline>
 				</Alert.Description>
 			</Alert.Root>
@@ -169,6 +172,8 @@
 							id={`${uid}-rate`}
 							bind:value={rateText}
 							inputmode="decimal"
+							enterkeyhint="done"
+							autocomplete="off"
 							placeholder={view.spot.toFixed(4)}
 						/>
 					</FieldControl>

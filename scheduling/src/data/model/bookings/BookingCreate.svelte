@@ -269,11 +269,12 @@
 				title={t('app.schedule.preferred_providers')}
 			>
 				<Stack gap="sm">
-					<Cluster gap="xs" align="center">
+					<Cluster gap="sm" align="center">
 						{#each preferredProviders as p, i (p)}
 							{@const providerName = pool.providers?.find((r) => r.id === p)?.name ?? '—'}
 							<Button
 								variant="secondary"
+								class="max-w-full"
 								aria-label={t('app.booking.remove_provider', { name: providerName })}
 								onclick={() => {
 									preference = {
@@ -283,8 +284,8 @@
 									start = null;
 								}}
 							>
-								{i + 1}. {providerName}
-								<Icon name="lucide:x" class="size-3.5" />
+								<span class="min-w-0 truncate">{i + 1}. {providerName}</span>
+								<Icon name="lucide:x" class="size-3.5 shrink-0" />
 							</Button>
 						{/each}
 					</Cluster>

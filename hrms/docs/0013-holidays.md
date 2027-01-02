@@ -85,11 +85,11 @@ What to expect:
 
 ## 5. One person's own holiday
 
-| HR does                                            | The system writes              | Where it shows                   |
-| -------------------------------------------------- | ------------------------------ | -------------------------------- |
-| Adds a holiday with the person named, publishes it | A `holiday` with `employee_id` | Holidays, with the person's name |
+| HR does                                                                                                            | The system writes              | Where it shows                   |
+| ------------------------------------------------------------------------------------------------------------------ | ------------------------------ | -------------------------------- |
+| Adds a holiday with the person named, and the company's date in Replaces where it moves that one, and publishes it | A `holiday` with `employee_id` | Holidays, with the person's name |
 
-For a person whose shift puts the holiday on another date, such as a night guard whose holiday shift starts as the holiday ends. It counts for that person only. It adds a day; it does not take the company's day away.
+For a person whose shift puts the holiday on another date, such as a night guard whose holiday shift starts as the holiday ends. It counts for that person only. Set Replaces to the company's date to move the holiday: that date is then an ordinary day of theirs. Left empty, the day is added to the company's.
 
 ## 6. Correcting a holiday
 
@@ -112,4 +112,4 @@ What to expect:
 What has no home today:
 
 - **OIL instead of holiday pay.** A clocked holiday always pays `HOLIDAY_WORK`; an OIL day granted for it comes on top. `overtime_as_time_off` banks only planned overtime, by the hour, on a law's hour-counted leave row; only Taiwan's law has one, and elsewhere the run refuses it.
-- **A company holiday for only some staff,** such as another state's holiday. A personal holiday adds a day for one person; nothing takes a company's day away from some of its staff.
+- **A company holiday for only some staff,** such as another state's holiday. A personal holiday adds or moves a day for one person at a time; nothing gives a day to part of the staff, or takes one from them, at once.

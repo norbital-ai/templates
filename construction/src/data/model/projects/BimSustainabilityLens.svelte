@@ -5,15 +5,14 @@
 	import {
 		toast,
 		Badge,
-		Button,
 		EmptyState,
-		Icon,
+		RowMenu,
 		SegmentedControl,
 		type SegmentedOption,
 		Spinner,
 		Table
 	} from '@norbital-ai/ui';
-	import { Bound, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
+	import { Bound, Cluster, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import type { BimTakeoffLine } from '../../../service/bim_schema/+service.js';
 	import {
 		computeProjectCarbon,
@@ -176,18 +175,6 @@
 	/>
 {/snippet}
 
-{#snippet trailingTools()}
-	<Button
-		size="icon"
-		variant="outline"
-		aria-label={t('reports.export_pdf')}
-		hint={t('reports.export_pdf')}
-		onclick={() => (reportOpen = true)}
-	>
-		<Icon name="lucide:file-text" class="size-3.5" />
-	</Button>
-{/snippet}
-
 {#snippet itemCell({ row }: { row: CarbonTableRow })}
 	<div class="min-w-0">
 		<span class="block truncate text-sm" title={row.raw.name}>
@@ -200,61 +187,60 @@
 {/snippet}
 
 {#snippet rowActions(row: CarbonTableRow)}
-	{@const active = focusedKey === row.id}
-	<div class="flex items-center px-1">
-		<Button
-			size="icon"
-			variant={active ? 'secondary' : 'ghost'}
-			disabled={row.express_ids.length === 0}
-			aria-label={t('bim_review.inspect_3d')}
-			hint={t('bim_review.inspect_3d')}
-			onclick={(e) => {
-				e.stopPropagation();
-				onHighlight(row.express_ids, `${row.raw.code} · ${row.raw.name}`, row.id);
-			}}
-		>
-			<Icon name="lucide:eye" class="size-3.5" />
-		</Button>
-	</div>
+	{#if row.express_ids.length > 0}
+		<RowMenu
+			{ctx}
+			actions={[
+				{
+					label: t('bim_review.inspect_3d'),
+					run: () => onHighlight(row.express_ids, `${row.raw.code} · ${row.raw.name}`, row.id)
+				}
+			]}
+		/>
+	{/if}
 {/snippet}
 
 <Stack gap="xs" size="fill">
 	{#if subView === 'carbon'}
 		<Surface tone="card" padding="sm" radius="control">
-			<Grid tracks="repeat(2, minmax(0, 1fr))" gap="sm">
+			<Grid as="dl" minimum="compact" gap="sm" data-metrics>
 				<Stack gap="none">
-					<span class="text-meta">{t('sustainability.total')}</span>
-					<span class="text-metric">
+					<dt class="text-meta">{t('sustainability.total')}</dt>
+					<dd class="text-metric">
 						{carbon ? formatCarbon(carbon.total) : '—'}
-					</span>
+					</dd>
 				</Stack>
 				<Stack gap="none">
-					<span class="text-meta">{t('sustainability.intensity_label')}</span>
-					<Inline gap="xs" align="center">
-						<span class="text-sm tabular-nums">
-							{intensity ? t('sustainability.intensity_value', { value: intensity.kgPerM2 }) : '—'}
-						</span>
-						{#if intensity?.baseline}
-							<Badge
-								variant={intensity.kgPerM2 <= intensity.baseline ? 'success' : 'warning'}
-								class="text-tiny"
-							>
-								{`≤ ${intensity.baseline}`}
-							</Badge>
-						{/if}
-					</Inline>
+					<dt class="text-meta">{t('sustainability.intensity_label')}</dt>
+					<dd>
+						<Cluster gap="xs" align="center">
+							<span class="text-sm tabular-nums">
+								{intensity
+									? t('sustainability.intensity_value', { value: intensity.kgPerM2 })
+									: '—'}
+							</span>
+							{#if intensity?.baseline}
+								<Badge
+									variant={intensity.kgPerM2 <= intensity.baseline ? 'success' : 'warning'}
+									class="text-tiny"
+								>
+									{`≤ ${intensity.baseline}`}
+								</Badge>
+							{/if}
+						</Cluster>
+					</dd>
 				</Stack>
 				<Stack gap="none">
-					<span class="text-meta">{t('sustainability.site_emissions')}</span>
-					<span class="text-sm tabular-nums">
+					<dt class="text-meta">{t('sustainability.site_emissions')}</dt>
+					<dd class="text-sm tabular-nums">
 						{siteMetrics ? formatCarbon(siteMetrics.siteKg) : '—'}
-					</span>
+					</dd>
 				</Stack>
 				<Stack gap="none">
-					<span class="text-meta">{t('sustainability.waste_diverted')}</span>
-					<span class="text-sm tabular-nums">
+					<dt class="text-meta">{t('sustainability.waste_diverted')}</dt>
+					<dd class="text-sm tabular-nums">
 						{siteMetrics?.diversionPct != null ? `${siteMetrics.diversionPct}%` : '—'}
-					</span>
+					</dd>
 				</Stack>
 			</Grid>
 		</Surface>
@@ -291,10 +277,17 @@
 					toolbar={{
 						title: false,
 						description: false,
-						actions: false,
+						actions: [
+							{
+								icon: 'lucide:file-text',
+								name: t('reports.export_pdf'),
+								run: () => {
+									reportOpen = true;
+								}
+							}
+						],
 						filter: false,
 						controls: modeControl,
-						trailing: trailingTools,
 						select: false,
 						export: false,
 						new: false
@@ -317,9 +310,16 @@
 				toolbar={{
 					title: false,
 					description: false,
-					actions: false,
+					actions: [
+						{
+							icon: 'lucide:file-text',
+							name: t('reports.export_pdf'),
+							run: () => {
+								reportOpen = true;
+							}
+						}
+					],
 					controls: modeControl,
-					trailing: trailingTools,
 					select: false,
 					export: false,
 					delete: false,

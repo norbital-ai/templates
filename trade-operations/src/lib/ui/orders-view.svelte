@@ -31,7 +31,7 @@
 		type Row
 	} from '@norbital-ai/ui';
 	import { PersistedState } from '@norbital-ai/ui/behaviors';
-	import { AppShell, Inline } from '@norbital-ai/ui/layout';
+	import { AppShell, Cluster, Inline } from '@norbital-ai/ui/layout';
 	import { id_of, type Id } from '@norbital-ai/fuselage';
 	import { ledgerBlocked, ledgersRead } from '../../integration/kingdee/ledger.js';
 	import OrderStatusBadge from './order-status-badge.svelte';
@@ -63,13 +63,13 @@
 			)
 		);
 
+	const PlainDateSchema = Schema.declare(
+		(value): value is PlainDate => typeof value === 'string' && PlainDate.parse(value) === value
+	);
 	const PeriodSchema = Schema.Struct({
 		step: Schema.Literals(periodSteps),
-		on: Schema.NullOr(
-			Schema.declare(
-				(value): value is PlainDate => typeof value === 'string' && PlainDate.parse(value) === value
-			)
-		)
+		on: Schema.NullOr(PlainDateSchema),
+		to: Schema.optional(Schema.NullOr(PlainDateSchema))
 	});
 	import {
 		orderScopes,
@@ -539,7 +539,7 @@
 {#snippet orderStatusCell({ row }: { field: string; row: Row })}
 	{@const orderId = isOrderId(row['id']) ? row['id'] : null}
 	{@const short = row['active'] === true && orderId ? shortagesByOrder.get(orderId) : undefined}
-	<Inline align="center" gap="xs" class="flex-wrap">
+	<Cluster align="center" gap="xs">
 		<OrderStatusBadge {ctx} {row} />
 		{#if isLateOrder(row, day.today)}
 			<Badge variant="destructive">{ctx.t('orders.groups.late')}</Badge>
@@ -548,6 +548,7 @@
 			<Tooltip
 				text={shortTooltipText(short)}
 				side="bottom"
+				touch_popover={true}
 				content_class="max-w-80 whitespace-pre-line"
 			>
 				{#snippet trigger({ props })}
@@ -557,7 +558,7 @@
 				{/snippet}
 			</Tooltip>
 		{/if}
-	</Inline>
+	</Cluster>
 {/snippet}
 {#snippet poNumberCell({ row }: { row: Row })}
 	{@const summary = poSummaryOf(row)}
@@ -767,6 +768,8 @@
 					field: 'kingdee',
 					label: ctx.t('component.order_status'),
 					width: 210,
+					filterable: false,
+					sortable: false,
 					cell: orderStatusCell
 				},
 				{ field: 'open_line_count', cell: balanceCell },
@@ -779,6 +782,8 @@
 								label: ctx.t('models.order_lines.fields.purchase_order_no'),
 								width: 150,
 								hide: 'narrow' as const,
+								filterable: false,
+								sortable: false,
 								cell: poNumberCell
 							},
 							{
@@ -787,6 +792,8 @@
 								width: 136,
 								align: 'end' as const,
 								hide: 'narrow' as const,
+								filterable: false,
+								sortable: false,
 								cell: poUnitPriceCell
 							},
 							{
@@ -794,6 +801,8 @@
 								label: ctx.t('orders.po_link.date'),
 								width: 112,
 								hide: 'narrow' as const,
+								filterable: false,
+								sortable: false,
 								cell: poDateCell
 							}
 						]
@@ -832,6 +841,8 @@
 					field: 'kingdee',
 					label: ctx.t('component.order_status'),
 					width: 210,
+					filterable: false,
+					sortable: false,
 					cell: orderStatusCell
 				},
 				{ field: 'open_line_count', cell: balanceCell },
@@ -872,6 +883,8 @@
 					field: 'kingdee',
 					label: ctx.t('component.order_status'),
 					width: 210,
+					filterable: false,
+					sortable: false,
 					cell: orderStatusCell
 				},
 				{ field: 'open_line_count', cell: balanceCell },

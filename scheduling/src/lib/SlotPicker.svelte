@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { DateTime } from 'effect';
 	import { create_radio_group } from '@norbital-ai/ui/behaviors';
-	import { Bound, Grid, Stack, Surface } from '@norbital-ai/ui/layout';
+	import { Button, Icon } from '@norbital-ai/ui';
+	import { Cluster, Grid, Inline, Scroll, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { epochMs } from '../service/pool/+service.ts';
 	import { formatCalendarDate, formatInstant } from '../service/pool/io.ts';
 
@@ -15,7 +16,9 @@
 		| 'app.portal.evening'
 		| 'app.portal.your_appointment'
 		| 'app.portal.pick_a_time'
-		| 'app.portal.starts_count';
+		| 'app.portal.starts_count'
+		| 'app.portal.prev_days'
+		| 'app.portal.next_days';
 
 	let {
 		days,
@@ -54,6 +57,38 @@
 			visibleDays.find((d) => d.starts.length > 0)?.day ??
 			firstDay
 	);
+
+	let stripEl = $state<HTMLElement | null>(null);
+	let canScrollPrev = $state(false);
+	let canScrollNext = $state(false);
+
+	function updateStripScroll(): void {
+		const el = stripEl;
+		if (el === null) {
+			canScrollPrev = false;
+			canScrollNext = false;
+			return;
+		}
+		canScrollPrev = el.scrollLeft > 4;
+		canScrollNext = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+	}
+
+	function scrollStrip(direction: -1 | 1): void {
+		const el = stripEl;
+		if (el === null) return;
+		const step = Math.max(180, Math.round(el.clientWidth * 0.7));
+		el.scrollBy({ left: direction * step, behavior: 'smooth' });
+	}
+
+	$effect(() => {
+		void visibleDays.length;
+		const el = stripEl;
+		if (el === null) return;
+		updateStripScroll();
+		const observer = new ResizeObserver(updateStripScroll);
+		observer.observe(el);
+		return () => observer.disconnect();
+	});
 
 	const month = $derived.by(() => {
 		const first = visibleDays.at(0);
@@ -108,54 +143,89 @@
 		items: () => starts.get(day) ?? [],
 		value: () => value ?? undefined,
 		on_change: (next) => onPick(next),
-		orientation: 'horizontal'
+		orientation: 'both'
 	});
 </script>
 
 <Stack gap="lg">
 	<Stack gap="sm">
-		<p class="text-label">{month}</p>
-		<Grid
-			tracks="repeat(auto-fill, minmax(4.5rem, 1fr))"
+		<Cluster justify="between" align="center" gap="xs">
+			<p class="text-label">{month}</p>
+			{#if canScrollPrev || canScrollNext}
+				<Inline gap="xs" align="center">
+					<Button
+						variant="outline"
+						size="icon"
+						disabled={!canScrollPrev}
+						aria-label={t('app.portal.prev_days')}
+						onclick={() => scrollStrip(-1)}
+					>
+						<Icon name="lucide:chevron-left" class="size-4" />
+					</Button>
+					<Button
+						variant="outline"
+						size="icon"
+						disabled={!canScrollNext}
+						aria-label={t('app.portal.next_days')}
+						onclick={() => scrollStrip(1)}
+					>
+						<Icon name="lucide:chevron-right" class="size-4" />
+					</Button>
+				</Inline>
+			{/if}
+		</Cluster>
+		<Scroll
+			axis="x"
+			layout="inline"
 			gap="xs"
+			snap="proximity"
+			name={month}
+			bind:ref={stripEl}
+			onscroll={updateStripScroll}
 			{...dayGroup.root_attrs()}
 			aria-label={month}
 		>
 			{#each visibleDays as d (d.day)}
 				{@const open = d.starts.length}
 				{@const selected = d.day === day}
-				<Bound
-					as="button"
+				{@const dayLabel = formatCalendarDate(
+					d.day,
+					{ weekday: 'long', day: 'numeric', month: 'long' },
+					locale
+				)}
+				<button
 					{...dayGroup.item_attrs(d.day)}
 					{@attach dayGroup.item(d.day)}
-					pad="sm"
 					disabled={open === 0}
-					aria-label={formatCalendarDate(
-						d.day,
-						{ weekday: 'long', day: 'numeric', month: 'long' },
-						locale
-					)}
+					aria-label={open === 0
+						? dayLabel
+						: `${dayLabel}, ${t('app.portal.starts_count', { count: open })}`}
 					class={[
-						'rounded-control border text-center transition-colors disabled:cursor-not-allowed disabled:border-dashed disabled:bg-transparent disabled:text-content-tertiary',
+						'min-h-14 min-w-15 shrink-0 snap-start rounded-control border px-2 py-1.5 text-center transition-[color,background-color,border-color,transform] active:scale-[0.98] disabled:cursor-not-allowed disabled:border-dashed disabled:bg-transparent disabled:text-content-tertiary',
 						selected
 							? 'border-brand bg-brand text-brand-foreground'
-							: 'border-border-control bg-surface-card text-content-primary hover:bg-surface-hover'
+							: 'border-border-control bg-surface-card text-content-primary hover:bg-surface-hover active:bg-surface-active'
 					]}
 				>
 					<Stack as="span" gap="none" align="center">
-						<span class="text-meta">
+						<span class="whitespace-nowrap text-meta">
 							{formatCalendarDate(d.day, { weekday: 'short' }, locale)}
 						</span>
 						<span class="text-subhead tabular-nums">
 							{formatCalendarDate(d.day, { day: 'numeric' }, locale)}
 						</span>
-						<span class="text-meta tabular-nums">
-							{open === 0 ? '—' : t('app.portal.starts_count', { count: open })}
+						<span
+							class={[
+								'whitespace-nowrap text-micro tabular-nums',
+								selected ? 'text-brand-foreground/90' : 'text-muted-foreground'
+							]}
+						>
+							{open === 0 ? '—' : open}
 						</span>
 					</Stack>
-				</Bound>
+				</button>
 			{/each}
-		</Grid>
+		</Scroll>
 	</Stack>
 
 	{#if day !== ''}
@@ -179,16 +249,14 @@
 					<Grid tracks="repeat(auto-fill, minmax(6.5rem, 1fr))" gap="sm">
 						{#each part.starts as s (s)}
 							{@const active = value === s}
-							<Bound
-								as="button"
+							<button
 								{...slotGroup.item_attrs(s)}
 								{@attach slotGroup.item(s)}
-								pad="xs"
 								class={[
-									'rounded-control border text-center tabular-nums transition-colors',
+									'min-h-11 rounded-control border px-2 py-1.5 text-center tabular-nums transition-[color,background-color,border-color,transform] active:scale-[0.98]',
 									active
 										? 'border-brand bg-brand text-brand-foreground'
-										: 'border-border-control bg-surface-card text-content-primary hover:border-brand hover:bg-surface-hover'
+										: 'border-border-control bg-surface-card text-content-primary hover:border-brand hover:bg-surface-hover active:bg-surface-active'
 								]}
 							>
 								<Stack as="span" gap="none" align="center">
@@ -201,7 +269,7 @@
 										– {timeLabel(endIso(s))}
 									</span>
 								</Stack>
-							</Bound>
+							</button>
 						{/each}
 					</Grid>
 				</Stack>

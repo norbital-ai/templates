@@ -75,6 +75,8 @@ Travel times default to `haversineKm * 1.22` at 42 km/h plus 10 minutes unload t
 
 `process_fleet_message` runs without `batch` so burst messages are never dropped. It skips already-filed messages via indexed `source_message_id` lookups, filters readable attachments before calling AI, drops trivial acknowledgement chatter (`ok`, `thanks`) with zero AI calls, and calls `ctx.ai.sys_2.infer` in `mode: 'single'` (up to 16 files). For PODs, it restricts `pod_photos` to `image/*` and `application/pdf`, appends rather than overwriting existing photos, and computes real SHA-256 digests before updating `deliveries`.
 
+Nothing is filed for a sender who matches no driver, for a POD whose delivery is on another driver's route, or for a reference or vehicle that cannot be found. Each of these opens a `delivery_exception` alert instead.
+
 ## Permissions
 
 Default teams live in [`seed/public/sys_team.json`](../seed/public/sys_team.json) and can be edited in Settings -> Organization -> Teams.
@@ -83,7 +85,7 @@ Default teams live in [`seed/public/sys_team.json`](../seed/public/sys_team.json
 | --------------------- | ------------------ | -------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `fleet_read`          | —                  | Viewers        | Read all fleet records and open both staff apps                                                                      |
 | `fleet_operations`    | `fleet_read`       | Dispatchers    | Write vehicles, routes, deliveries, logs, and alerts; run planning, ETA refresh, health checks, and transponder sync |
-| `fleet_configuration` | `fleet_operations` | Administrators | Write drivers, geofences, and workspace connections                                                                  |
+| `fleet_configuration` | `fleet_operations` | Administrators | Write drivers and geofences                                                                                          |
 
 Internal policies are `fleet_automation` (syncs and automations), `delivery_tracking` (`track_delivery` read scope), and `fleet_tracking` (public visitor call scope).
 

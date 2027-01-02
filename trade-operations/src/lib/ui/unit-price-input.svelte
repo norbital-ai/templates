@@ -84,6 +84,7 @@
 				on_change={handleChange}
 				{...props.currency ? { currency: props.currency } : {}}
 				scale={kg ? 1 : 4}
+				min={0}
 				disabled={props.disabled ?? false}
 				invalid={props.invalid ?? false}
 			/>

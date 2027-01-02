@@ -9,7 +9,7 @@ Blank is an empty Norbital workspace for teams that want to build their own soft
 | Part              | What it is for                                                                                                                                                                         |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Home**          | Your applications. While there are none, it offers your next step: ask Norbius to build the first one, open Foundry, or ask an administrator for access, depending on what you may do. |
-| **Norbius**       | The workspace assistant. It answers questions, works through the files you give it, and builds and changes the workspace with you.                                                     |
+| **Norbius**       | Norbius - the workspace agent. It answers questions, works through the files you give it, and builds and changes the workspace with you.                                               |
 | **Foundry**       | Where changes to the workspace are drafted, previewed and published, when your host provides it.                                                                                       |
 | **Approvals**     | The inbox for changes waiting for a decision. It stays empty until you write an approval rule.                                                                                         |
 | **Settings**      | Your organization, its teams, connected accounts and secrets. Members and invitations are under **Command center → People**.                                                           |

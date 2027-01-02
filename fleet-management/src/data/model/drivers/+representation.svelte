@@ -86,49 +86,51 @@
 	{#if record !== null}
 		<Section icon="lucide:award" name="scorecard" title={t('section.driver_scorecard')}>
 			<Surface tone="subtle" padding="md" radius="control">
-				<Grid minimum="compact" gap="md" aria-busy={scorecard === null}>
+				<Grid as="dl" minimum="compact" data-metrics gap="md" aria-busy={scorecard === null}>
 					<Stack gap="xs">
-						<span class="text-meta">{t('scorecard.safety_score')}</span>
-						{#if scorecard === null}
-							<span class="text-metric text-muted-foreground tabular-nums">—</span>
-						{:else}
-							<Badge
-								variant={scorecard.safetyScore >= 85 ? 'success' : 'warning'}
-								class="w-fit tabular-nums"
-							>
-								{scorecard.safetyScore} / 100
-							</Badge>
-						{/if}
+						<dt class="text-meta">{t('scorecard.safety_score')}</dt>
+						<dd>
+							{#if scorecard === null}
+								<span class="text-metric text-muted-foreground tabular-nums">—</span>
+							{:else}
+								<Badge
+									variant={scorecard.safetyScore >= 85 ? 'success' : 'warning'}
+									class="w-fit tabular-nums"
+								>
+									{scorecard.safetyScore} / 100
+								</Badge>
+							{/if}
+						</dd>
 					</Stack>
 					<Stack gap="xs">
-						<span class="text-meta">{t('scorecard.completed_routes')}</span>
-						<span class="text-metric tabular-nums">
+						<dt class="text-meta">{t('scorecard.completed_routes')}</dt>
+						<dd class="text-metric tabular-nums">
 							{scorecard === null ? '—' : scorecard.completedRoutes}
-						</span>
+						</dd>
 					</Stack>
 					<Stack gap="xs">
-						<span class="text-meta">{t('scorecard.total_distance')}</span>
-						<span class="text-metric tabular-nums">
+						<dt class="text-meta">{t('scorecard.total_distance')}</dt>
+						<dd class="text-metric tabular-nums">
 							{scorecard === null ? '—' : `${scorecard.totalDistanceKm} km`}
-						</span>
+						</dd>
 					</Stack>
 					<Stack gap="xs">
-						<span class="text-meta">{t('scorecard.overspeeds')}</span>
-						<span class="text-metric tabular-nums">
+						<dt class="text-meta">{t('scorecard.overspeeds')}</dt>
+						<dd class="text-metric tabular-nums">
 							{scorecard === null ? '—' : scorecard.overspeedCount}
-						</span>
+						</dd>
 					</Stack>
 					<Stack gap="xs">
-						<span class="text-meta">{t('scorecard.incidents')}</span>
-						<span class="text-metric tabular-nums">
+						<dt class="text-meta">{t('scorecard.incidents')}</dt>
+						<dd class="text-metric tabular-nums">
 							{scorecard === null ? '—' : scorecard.incidentCount}
-						</span>
+						</dd>
 					</Stack>
 					<Stack gap="xs">
-						<span class="text-meta">{t('tco.avg_efficiency')}</span>
-						<span class="text-metric tabular-nums">
+						<dt class="text-meta">{t('tco.avg_efficiency')}</dt>
+						<dd class="text-metric tabular-nums">
 							{scorecard?.avgKmPerLiter ? `${scorecard.avgKmPerLiter} km/L` : '—'}
-						</span>
+						</dd>
 					</Stack>
 				</Grid>
 			</Surface>

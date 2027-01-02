@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { AppPageContext } from '@norbital-ai/fuselage/page';
-	import { AppShell } from '@norbital-ai/ui/layout';
+	import { AppShell, Cluster } from '@norbital-ai/ui/layout';
 	import { EmptyState, TimeInput } from '@norbital-ai/ui';
 	import { observe_once } from '@norbital-ai/ui/effect';
 	import { DateTime, Effect } from 'effect';
@@ -51,18 +51,20 @@
 	description={ctx.t('v2.work_help')}
 	icon="lucide:calendar-clock"
 >
-	{#snippet actions()}<div class="w-44" {@attach ctx.ui.landmarks?.anchor('month')}>
-			<TimeInput
-				{ctx}
-				of="date"
-				precision="month"
-				value={`${month}-01`}
-				on_change={(date: string | null) => {
-					if (date != null) month = date.slice(0, 7);
-				}}
-			/>
-		</div>
-		{#if mode.kind === 'hr'}<CompanyScope {ctx} {scope} landmark="company" />{/if}{/snippet}
+	{#snippet actions()}<Cluster gap="sm" align="center">
+			<div class="min-w-0 max-w-44 flex-1 basis-36" {@attach ctx.ui.landmarks?.anchor('month')}>
+				<TimeInput
+					{ctx}
+					of="date"
+					precision="month"
+					value={`${month}-01`}
+					on_change={(date: string | null) => {
+						if (date != null) month = date.slice(0, 7);
+					}}
+				/>
+			</div>
+			{#if mode.kind === 'hr'}<CompanyScope {ctx} {scope} landmark="company" />{/if}
+		</Cluster>{/snippet}
 	{#if mode.kind === 'schedule' && ownEntities?.error != null}
 		<p class="text-sm text-destructive" role="alert">{ownEntities.error.message}</p>
 	{:else if mode.kind === 'schedule' && today !== opened && renewal.current !== today}

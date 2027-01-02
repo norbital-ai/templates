@@ -17,7 +17,7 @@
 	} from '@norbital-ai/ui';
 	import { BigDecimal } from 'effect';
 	import { create_toggle_group } from '@norbital-ai/ui/behaviors';
-	import { AppShell, Bound, Inline, Stack } from '@norbital-ai/ui/layout';
+	import { AppShell, Bound, Cluster, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import { currentOverdueRead, currentOverdueTotals } from '../../service/accounts/+service.js';
 	import { commissionReport, commissionScopes } from '../../lib/commission-report.svelte.js';
 	import { ledgersRead } from '../../integration/kingdee/ledger.js';
@@ -228,6 +228,8 @@
 	);
 	// the tiles fill whole rows on a wide screen, however many the viewer's policies show
 	const tiles = $derived(Object.values(shown).filter(Boolean).length);
+	let queueWidth = $state(0);
+	const mobileTiles = $derived(queueWidth > 0 && queueWidth < 448);
 	const across: Record<number, string> = {
 		2: '@3xl:grid-cols-2',
 		4: '@3xl:grid-cols-4',
@@ -289,6 +291,8 @@
 		{
 			field: 'kingdee',
 			label: ctx.t('component.order_status'),
+			filterable: false,
+			sortable: false,
 			cell: orderStatusCell
 		},
 		'total',
@@ -301,6 +305,8 @@
 		{
 			field: 'kingdee',
 			label: ctx.t('component.order_status'),
+			filterable: false,
+			sortable: false,
 			cell: orderStatusCell
 		},
 		'owner'
@@ -367,6 +373,96 @@
 	{/if}
 {/snippet}
 
+{#snippet kpiTiles()}
+	{#if shown.drafts}
+		<div class={mobileTiles ? 'flex min-w-44 max-w-64 shrink-0 flex-col [&>*]:flex-1' : 'contents'}>
+			<Tile
+				{...viewToggle.item_attrs('drafts')}
+				{@attach viewToggle.item('drafts')}
+				title={ctx.t('dashboard.drafts')}
+				icon="lucide:file-pen"
+				selected={opened === 'drafts'}
+				{...counted(drafts?.current?.total, drafts?.error)}
+			/>
+		</div>
+	{/if}
+	{#if shown.approvals}
+		<div class={mobileTiles ? 'flex min-w-44 max-w-64 shrink-0 flex-col [&>*]:flex-1' : 'contents'}>
+			<Tile
+				{...viewToggle.item_attrs('approvals')}
+				{@attach viewToggle.item('approvals')}
+				title={ctx.t('dashboard.approvals')}
+				icon="lucide:stamp"
+				selected={opened === 'approvals'}
+				{...counted(approvals?.length, requests.error, [
+					[ctx.t('dashboard.approvals_decide'), approvals?.filter((row) => !row.mine).length ?? 0],
+					[ctx.t('dashboard.approvals_mine'), approvals?.filter((row) => row.mine).length ?? 0]
+				])}
+			/>
+		</div>
+	{/if}
+	{#if shown.kingdee}
+		<div class={mobileTiles ? 'flex min-w-44 max-w-64 shrink-0 flex-col [&>*]:flex-1' : 'contents'}>
+			<Tile
+				{...viewToggle.item_attrs('kingdee')}
+				{@attach viewToggle.item('kingdee')}
+				title={ctx.t('dashboard.kingdee')}
+				icon="lucide:refresh-cw"
+				selected={opened === 'kingdee'}
+				{...counted(
+					kingdeeCounts?.all,
+					followUp?.error ?? failed?.error,
+					kingdeeCounts ? [[ctx.t('dashboard.kingdee_failed'), kingdeeCounts.failed]] : []
+				)}
+				{...kingdeeTrouble ? { note: kingdeeTrouble, alert: true } : {}}
+			/>
+		</div>
+	{/if}
+	{#if shown.overdue}
+		<div class={mobileTiles ? 'flex min-w-44 max-w-64 shrink-0 flex-col [&>*]:flex-1' : 'contents'}>
+			<Tile
+				title={ctx.t('dashboard.overdue')}
+				icon="lucide:clock-alert"
+				{...analysisHref !== null ? { href: analysisHref } : {}}
+				{...moneyed(
+					overdue?.map(({ currency, accounts, figures }) => ({
+						currency,
+						amount: figures[0]?.value ?? null,
+						note: ctx.t('dashboard.customers_count', { count: accounts })
+					})) ?? null,
+					owing?.error ?? owing?.current?.next
+				)}
+				{...kingdeeTrouble ? { note: kingdeeTrouble, alert: true } : {}}
+			/>
+		</div>
+	{/if}
+	{#if shown.commission}
+		<div class={mobileTiles ? 'flex min-w-44 max-w-64 shrink-0 flex-col [&>*]:flex-1' : 'contents'}>
+			<Tile
+				{...viewToggle.item_attrs('commission')}
+				{@attach viewToggle.item('commission')}
+				title={`${ctx.t('commission.of.mine')} · ${format({ kind: 'date', precision: 'month' }, commission.period, { locale: ctx.locale })}`}
+				icon="lucide:hand-coins"
+				selected={opened === 'commission'}
+				{...moneyed(commissionTotals, commission.failed)}
+			/>
+		</div>
+	{/if}
+	{#if creditCtx !== null}
+		<div class={mobileTiles ? 'flex min-w-44 max-w-64 shrink-0 flex-col [&>*]:flex-1' : 'contents'}>
+			<Tile
+				title={ctx.t('component.credit_exceptions')}
+				icon="lucide:shield-alert"
+				href={creditCtx.href('finance/credit', 'credit')}
+				{...counted(creditHeadline, creditReleases?.error, [
+					[ctx.t('dashboard.credit_blocked'), blockedReleases],
+					[ctx.t('dashboard.credit_bypassed'), bypassedReleases]
+				])}
+			/>
+		</div>
+	{/if}
+{/snippet}
+
 <AppShell
 	description={ctx.t('app.dashboard.description')}
 	icon="lucide:layout-dashboard"
@@ -374,7 +470,7 @@
 	variant="page"
 >
 	{#snippet actions()}
-		<Inline align="center" gap="xs">
+		<Cluster align="center" gap="xs">
 			<ConnectionBadge {ctx} of="kingdee" name={ctx.t('component.kingdee')} />
 			{#if me}
 				<Button
@@ -391,100 +487,35 @@
 					{/if}
 				</Button>
 			{/if}
-		</Inline>
+		</Cluster>
 	{/snippet}
 	{#if !Object.values(shown).some(Boolean)}<EmptyState title={ctx.t('dashboard.access')} />
 	{:else}
 		<Stack size="fill" gap="md">
-			<div class="@container flex-none">
-				<div
-					class={['grid grid-cols-2 gap-2', across[tiles] ?? '@3xl:grid-cols-3']}
-					onkeydown={viewToggle.root_attrs().onkeydown}
-					role="presentation"
-					{@attach ctx.ui.landmarks?.anchor('queue')}
-				>
-					{#if shown.drafts}
-						<Tile
-							{...viewToggle.item_attrs('drafts')}
-							{@attach viewToggle.item('drafts')}
-							title={ctx.t('dashboard.drafts')}
-							icon="lucide:file-pen"
-							selected={opened === 'drafts'}
-							{...counted(drafts?.current?.total, drafts?.error)}
-						/>
-					{/if}
-					{#if shown.approvals}
-						<Tile
-							{...viewToggle.item_attrs('approvals')}
-							{@attach viewToggle.item('approvals')}
-							title={ctx.t('dashboard.approvals')}
-							icon="lucide:stamp"
-							selected={opened === 'approvals'}
-							{...counted(approvals?.length, requests.error, [
-								[
-									ctx.t('dashboard.approvals_decide'),
-									approvals?.filter((row) => !row.mine).length ?? 0
-								],
-								[
-									ctx.t('dashboard.approvals_mine'),
-									approvals?.filter((row) => row.mine).length ?? 0
-								]
-							])}
-						/>
-					{/if}
-					{#if shown.kingdee}
-						<Tile
-							{...viewToggle.item_attrs('kingdee')}
-							{@attach viewToggle.item('kingdee')}
-							title={ctx.t('dashboard.kingdee')}
-							icon="lucide:refresh-cw"
-							selected={opened === 'kingdee'}
-							{...counted(
-								kingdeeCounts?.all,
-								followUp?.error ?? failed?.error,
-								kingdeeCounts ? [[ctx.t('dashboard.kingdee_failed'), kingdeeCounts.failed]] : []
-							)}
-							{...kingdeeTrouble ? { note: kingdeeTrouble, alert: true } : {}}
-						/>
-					{/if}
-					{#if shown.overdue}
-						<Tile
-							title={ctx.t('dashboard.overdue')}
-							icon="lucide:clock-alert"
-							{...analysisHref !== null ? { href: analysisHref } : {}}
-							{...moneyed(
-								overdue?.map(({ currency, accounts, figures }) => ({
-									currency,
-									amount: figures[0]?.value ?? null,
-									note: ctx.t('dashboard.customers_count', { count: accounts })
-								})) ?? null,
-								owing?.error ?? owing?.current?.next
-							)}
-							{...kingdeeTrouble ? { note: kingdeeTrouble, alert: true } : {}}
-						/>
-					{/if}
-					{#if shown.commission}
-						<Tile
-							{...viewToggle.item_attrs('commission')}
-							{@attach viewToggle.item('commission')}
-							title={`${ctx.t('commission.of.mine')} · ${format({ kind: 'date', precision: 'month' }, commission.period, { locale: ctx.locale })}`}
-							icon="lucide:hand-coins"
-							selected={opened === 'commission'}
-							{...moneyed(commissionTotals, commission.failed)}
-						/>
-					{/if}
-					{#if creditCtx !== null}
-						<Tile
-							title={ctx.t('component.credit_exceptions')}
-							icon="lucide:shield-alert"
-							href={creditCtx.href('finance/credit', 'credit')}
-							{...counted(creditHeadline, creditReleases?.error, [
-								[ctx.t('dashboard.credit_blocked'), blockedReleases],
-								[ctx.t('dashboard.credit_bypassed'), bypassedReleases]
-							])}
-						/>
-					{/if}
-				</div>
+			<div class="@container flex-none" bind:clientWidth={queueWidth}>
+				{#if mobileTiles}
+					<Scroll
+						axis="x"
+						layout="inline"
+						gap="sm"
+						align="stretch"
+						snap="proximity"
+						name={ctx.t('component.dashboard')}
+						onkeydown={viewToggle.root_attrs().onkeydown}
+						{@attach ctx.ui.landmarks?.anchor('queue')}
+					>
+						{@render kpiTiles()}
+					</Scroll>
+				{:else}
+					<div
+						class={['grid grid-cols-2 gap-2', across[tiles] ?? '@3xl:grid-cols-3']}
+						onkeydown={viewToggle.root_attrs().onkeydown}
+						role="presentation"
+						{@attach ctx.ui.landmarks?.anchor('queue')}
+					>
+						{@render kpiTiles()}
+					</div>
+				{/if}
 			</div>
 			{#if opened}<Bound
 					size="fill"

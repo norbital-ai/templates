@@ -80,25 +80,25 @@
 				{@const uc = parseUseCase(item)}
 				{@const isCopied = clipboard.copied && copiedIndex === i}
 				<Surface tone="subtle" padding="sm" radius="control">
-					<Inline align="start" justify="between" gap="sm">
-						<Stack gap="xs" class="min-w-0">
+					<Stack gap="xs" class="min-w-0">
+						<Inline align="center" justify={uc.title ? 'between' : 'end'} gap="sm">
 							{#if uc.title}
-								<h4 class="text-label">{uc.title}</h4>
+								<h4 class="min-w-0 text-label">{uc.title}</h4>
 							{/if}
-							<ReadonlyMarkdown value={linkCitations(uc.body, parsed.byNumber)} />
-						</Stack>
-						<Button
-							variant="ghost"
-							class="text-muted-foreground"
-							onclick={() => void copyUseCase(item, i)}
-						>
-							<Icon name={isCopied ? 'lucide:check' : 'lucide:copy'} class="size-3" />
-							<SteadyLabel
-								text={isCopied ? copiedLabel : copyLabel}
-								other={isCopied ? copyLabel : copiedLabel}
-							/>
-						</Button>
-					</Inline>
+							<Button
+								variant="ghost"
+								class="shrink-0 text-muted-foreground"
+								onclick={() => void copyUseCase(item, i)}
+							>
+								<Icon name={isCopied ? 'lucide:check' : 'lucide:copy'} class="size-3" />
+								<SteadyLabel
+									text={isCopied ? copiedLabel : copyLabel}
+									other={isCopied ? copyLabel : copiedLabel}
+								/>
+							</Button>
+						</Inline>
+						<ReadonlyMarkdown value={linkCitations(uc.body, parsed.byNumber)} />
+					</Stack>
 				</Surface>
 			{/each}
 		</Stack>
@@ -140,6 +140,7 @@
 
 <style>
 	.research-prose :global(a[href^='#hq-ref-']) {
+		position: relative;
 		display: inline-flex;
 		align-items: center;
 		vertical-align: super;
@@ -152,6 +153,24 @@
 		background: color-mix(in oklch, var(--color-primary) 12%, transparent);
 		color: var(--color-primary);
 		text-decoration: none;
+		touch-action: manipulation;
+	}
+	.research-prose :global(a[href^='#hq-ref-']:active) {
+		background: color-mix(in oklch, var(--color-primary) 26%, transparent);
+	}
+	@media (pointer: coarse) {
+		.research-prose :global(a[href^='#hq-ref-']) {
+			margin-inline: 0.15em;
+		}
+		.research-prose :global(a[href^='#hq-ref-']::before) {
+			content: '';
+			position: absolute;
+			top: 50%;
+			left: 50%;
+			inline-size: max(100%, 2.75rem);
+			block-size: max(100%, 2.75rem);
+			translate: -50% -50%;
+		}
 	}
 	@media (hover: hover) and (pointer: fine) {
 		.research-prose :global(a[href^='#hq-ref-']:hover) {

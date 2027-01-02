@@ -12,14 +12,15 @@ Procurement write waits for a Commercial Manager, and record history keeps every
 Supplier purchase orders use the same agreement model and editor. Supporting customer
 POs and signed returns remain attached to the order.
 
-Dated price floors guide pricing. Commission rules use the retained commercial facts.
-Commission runs pay a month, close it, and pay later corrections with the next.
+Dated price floors guide pricing. Commission is worked out from the invoices, the receipts, and the rule and floor of each
+order's date. Commission runs pay a month, close it, and pay later corrections with the next.
 
 ## Stock
 
-An order is never refused for stock. The projection says of every delivery whether goods will be there on its date,
-and a salesperson can reserve goods that are in stock now, in the region the order ships from; reserved goods are never
-taken from them here.
+An order is never refused for stock. The projection says of every delivery whether its warehouse will have the goods on
+its date, product by product and warehouse by warehouse. A salesperson can reserve goods that are in stock now in the
+warehouse the order ships from. Nobody else releases them by hand, and only a Commercial Manager over that salesperson or an
+administrator can transfer them to another delivery from the same warehouse.
 [Stock projection and reservation](0008-stock-projection-and-reservation.md) has the rules. Reports must keep date basis, currency and permission
 scope explicit so a total can be reconciled with its underlying records.
 

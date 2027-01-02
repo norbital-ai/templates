@@ -2370,8 +2370,7 @@
 				"contact": {
 					"kind": "ref",
 					"optional": true,
-					"to": "contacts",
-					"was": "buyer_contact"
+					"to": "contacts"
 				},
 				"contract_remarks": {
 					"kind": "text",
@@ -2569,8 +2568,7 @@
 				"party_order_no": {
 					"kind": "text",
 					"max": 100,
-					"optional": true,
-					"was": "customer_po_no"
+					"optional": true
 				},
 				"payment_method": {
 					"kind": "enum",
@@ -2585,12 +2583,7 @@
 				"payment_terms": {
 					"kind": "ref",
 					"optional": true,
-					"to": "settlements",
-					"where": {
-						"active": {
-							"eq": true
-						}
-					}
+					"to": "settlements"
 				},
 				"payment_time": {
 					"kind": "date",
@@ -3085,6 +3078,10 @@
 			"fields": {
 				"active": {
 					"default": true,
+					"kind": "bool"
+				},
+				"archived": {
+					"default": false,
 					"kind": "bool"
 				},
 				"code": {

@@ -121,7 +121,14 @@
 							{#if row.attachments && row.attachments.length > 0}
 								<Cluster gap="xs">
 									{#each row.attachments as file (file.id)}
-										<a href={ctx.file_url(file)} target="_blank" rel="noopener" title={file.name}>
+										<a
+											href={ctx.file_url(file)}
+											target="_blank"
+											rel="noopener"
+											class={file.mime.startsWith('image/')
+												? 'inline-flex rounded-inset focus-visible:outline-2 focus-visible:outline-ring'
+												: 'inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-control border border-border/70 bg-surface-subtle/60 px-2.5 py-1.5 text-xs text-foreground transition-colors hover:bg-muted active:bg-accent focus-visible:outline-2 focus-visible:outline-ring'}
+										>
 											{#if file.mime.startsWith('image/')}
 												<Image
 													src={ctx.file_url(file, { preview: 512 })}
@@ -130,10 +137,13 @@
 													image_class="object-cover"
 												/>
 											{:else}
-												<Inline gap="xs" align="center">
-													<Icon name="lucide:paperclip" class="size-3.5 text-muted-foreground" />
-													<span class="text-xs text-muted-foreground underline">{file.name}</span>
-												</Inline>
+												<Icon
+													name="lucide:paperclip"
+													class="size-3.5 shrink-0 text-muted-foreground"
+												/>
+												<span class="min-w-0 break-words underline underline-offset-2"
+													>{file.name}</span
+												>
 											{/if}
 										</a>
 									{/each}

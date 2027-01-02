@@ -36,7 +36,7 @@ const testFileRef = (id: string, name: string, mime: string): FileRef => {
 };
 
 type CategoryMode = 'pod' | 'fuel' | 'inspection' | 'maintenance' | 'incident';
-type MatchMode = 'matched' | 'unmatched';
+type MatchMode = 'matched' | 'unmatched' | 'unrecognized_sender' | 'wrong_driver';
 
 let categoryMode: CategoryMode = 'pod';
 let matchMode: MatchMode = 'matched';
@@ -72,6 +72,7 @@ export function fleetMessageIntakeSound() {
 	if (!pKeys.includes('91234567')) return false;
 
 	const drvId = testId<'drivers'>('d1');
+	const otherDrvId = testId<'drivers'>('d2');
 	const vehId = testId<'vehicles'>('v1');
 	const delId = testId<'deliveries'>('del1');
 	const msgId = testId<'sys_message'>('m1');
@@ -85,11 +86,12 @@ export function fleetMessageIntakeSound() {
 		return false;
 	}
 
+	const isUnmatchedTarget = matchMode === 'unmatched';
 	const out =
 		categoryMode === 'pod'
 			? {
 					category: 'pod' as const,
-					delivery_number: matchMode === 'matched' ? 'DEL-1' : 'DEL-999',
+					delivery_number: isUnmatchedTarget ? 'DEL-999' : 'DEL-1',
 					summary: 'Delivered at gate',
 					delivery_status: 'delivered' as const,
 					pod_signed: true,
@@ -98,27 +100,27 @@ export function fleetMessageIntakeSound() {
 			: categoryMode === 'fuel'
 				? {
 						category: 'fuel' as const,
-						vehicle_plate: matchMode === 'matched' ? 'SGX1' : 'UNKNOWN',
+						vehicle_plate: isUnmatchedTarget ? 'UNKNOWN' : 'SGX1',
 						summary: 'Diesel fill',
 						fuel_liters: 40
 					}
 				: categoryMode === 'inspection'
 					? {
 							category: 'inspection' as const,
-							vehicle_plate: matchMode === 'matched' ? 'SGX1' : 'UNKNOWN',
+							vehicle_plate: isUnmatchedTarget ? 'UNKNOWN' : 'SGX1',
 							summary: 'Pre-trip check',
 							inspection_result: 'pass' as const
 						}
 					: categoryMode === 'maintenance'
 						? {
 								category: 'maintenance' as const,
-								vehicle_plate: matchMode === 'matched' ? 'SGX1' : 'UNKNOWN',
+								vehicle_plate: isUnmatchedTarget ? 'UNKNOWN' : 'SGX1',
 								summary: 'Tyre swap',
 								service_type: 'tyre' as const
 							}
 						: {
 								category: 'incident' as const,
-								vehicle_plate: matchMode === 'matched' ? 'SGX1' : 'UNKNOWN',
+								vehicle_plate: isUnmatchedTarget ? 'UNKNOWN' : 'SGX1',
 								summary: 'Parking ticket',
 								incident_type: 'traffic_summons' as const
 							};
@@ -138,7 +140,7 @@ export function fleetMessageIntakeSound() {
 		},
 		attachments: [IMG_FILE, TXT_FILE],
 		bodyText: 'Update',
-		senderDriver: matchMode === 'matched' ? driver : undefined,
+		senderDriver: matchMode === 'unrecognized_sender' ? undefined : driver,
 		out
 	};
 	const keys = collectIntakeLookupKeys([item]);
@@ -147,15 +149,26 @@ export function fleetMessageIntakeSound() {
 
 	const planned = planClassifiedFleetWrites({
 		classified: [item],
-		vehicles: [{ id: vehId, registration_no: 'SGX1', driver_id: drvId }],
+		vehicles: [{ id: vehId, registration_no: 'SGX1', driver_id: isUnmatchedTarget ? null : drvId }],
 		deliveries: [
-			{ id: delId, revision: 1, delivery_number: 'DEL-1', do_reference: null, pod_photos: [] }
+			{
+				id: delId,
+				revision: 1,
+				delivery_number: 'DEL-1',
+				do_reference: null,
+				pod_photos: [],
+				route_id: { driver_id: matchMode === 'wrong_driver' ? otherDrvId : drvId }
+			}
 		],
 		shaByFileId: new Map([['f1', 'sha-abc']]),
 		initialOwnersByHash: new Map()
 	});
 
-	if (matchMode === 'unmatched') {
+	if (
+		matchMode === 'unmatched' ||
+		matchMode === 'unrecognized_sender' ||
+		(matchMode === 'wrong_driver' && categoryMode === 'pod')
+	) {
 		if (
 			planned.alertCreates.length !== 1 ||
 			planned.podUpdates.length !== 0 ||

@@ -15,19 +15,19 @@ For developers and HR administrators working on the `norbital-hr` template. The 
 
 ## Look up
 
-| Document                                                                        | Read it for                                                                           |
-| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| [0011 Dated changes](0011-dated-changes.md)                                     | How a value that changes by date is stored, read and edited                           |
-| [0007 Corrections and integrity](0007-corrections-and-integrity.md)             | Correcting a closed month, what the system refuses, and what must always hold         |
-| [Transfer semantics](transfer-semantics.md)                                     | Transfers, rehires, service, loans and exits                                          |
-| [0014 Leave entitlements](0014-leave-entitlements.md)                           | How each leave figure is worked out, when, and how a request is checked               |
-| [0013 Holidays](0013-holidays.md)                                               | HR's procedure for calendars, substitutes, holiday work and days in lieu              |
-| [0002 Model specification](0002-model-specification.md)                         | Every model's fields and write rules, and what an expression may read                 |
-| [0003 Jurisdiction seed specification](0003-jurisdiction-seed-specification.md) | How to author a country's law                                                         |
-| [0009 Statutory coverage](0009-statutory-coverage.md)                           | What each of the nine seeded laws holds, what is not enforced, and how it is verified |
-| [0012 Inner mechanisms](0012-inner-mechanisms-diagrams.md)                      | Step-by-step diagrams of the code, for changing it                                    |
-| [Coding-agent map](../src/agent/AGENTS.md)                                      | Where the source is                                                                   |
-| [Norbius brief](../src/agent/+agent.md)                                         | What the workspace assistant is told                                                  |
+| Document                                                                        | Read it for                                                                             |
+| ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| [0011 Dated changes](0011-dated-changes.md)                                     | How a value that changes by date is stored, read and edited                             |
+| [0007 Corrections and integrity](0007-corrections-and-integrity.md)             | Correcting a closed month, what the system refuses, and what must always hold           |
+| [Transfer semantics](transfer-semantics.md)                                     | Transfers, rehires, service, loans and exits                                            |
+| [0014 Leave entitlements](0014-leave-entitlements.md)                           | How each leave figure is worked out, when, and how a request is checked                 |
+| [0013 Holidays](0013-holidays.md)                                               | HR's procedure for calendars, substitutes, holiday work and days in lieu                |
+| [0002 Model specification](0002-model-specification.md)                         | Every model's fields and write rules, and what an expression may read                   |
+| [0003 Jurisdiction seed specification](0003-jurisdiction-seed-specification.md) | How to author a country's law                                                           |
+| [0009 Statutory coverage](0009-statutory-coverage.md)                           | What to know of each of the nine seeded laws, what none enforces, how they are verified |
+| [0012 Inner mechanisms](0012-inner-mechanisms-diagrams.md)                      | Step-by-step diagrams of the code, for changing it                                      |
+| [Coding-agent map](../src/agent/AGENTS.md)                                      | Where the source is                                                                     |
+| [Norbius brief](../src/agent/+agent.md)                                         | What Norbius is told                                                                    |
 
 ## Run it
 
@@ -49,4 +49,4 @@ bunx fuselage build             # write .norbital/ and the release artifact
   law on 1 December 2025, then each dated change. It ships in the release.
 - **Verification** runs `bunx fuselage check` (declarations, migrations, SQL/policy `EXPLAIN` plans, seed schema, and pure service checks) and `bunx fuselage verify` (manifest laws + colocated `src/service/**/+verify.tla.ts` TLA+ specs). They prove mechanisms and invariants, never that a seeded rate is the law.
 - **Migrations:** after a model change, `bunx fuselage build` writes the next SQL file under `migrations/`. Commit it with
-  `snapshot.json`, `migrations.lock.json` and `physical.json`. Never commit `.norbital/`.
+  `snapshot.json` and `migrations.lock.json`. Never commit `.norbital/`.

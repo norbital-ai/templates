@@ -3,6 +3,7 @@
 	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
+		Button,
 		FieldControl,
 		Icon,
 		Input,
@@ -12,7 +13,7 @@
 		type RecordAction,
 		type RecordSection
 	} from '@norbital-ai/ui';
-	import { Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
+	import { Cluster, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import {
 		dealView,
 		gainUsd,
@@ -174,33 +175,51 @@
 	);
 	const hasFixingNotes = $derived(results.some((r) => r.note !== ''));
 
-	let extra = $state('');
+	let extraRates = $state<readonly number[]>([]);
+	let rateDraft = $state('');
+	const parseRateTokens = (raw: string): readonly number[] =>
+		raw
+			.split(/[\s,]+/)
+			.map((token) => Number(token.trim()))
+			.filter((n) => Number.isFinite(n) && n > 0);
+	const draftRates = $derived(parseRateTokens(rateDraft));
+	const allExtraRates = $derived.by(() => {
+		const merged = [...extraRates];
+		for (const candidate of draftRates) {
+			if (!merged.includes(candidate)) merged.push(candidate);
+		}
+		return merged;
+	});
+	function addRate() {
+		if (draftRates.length === 0) return;
+		const next = [...extraRates];
+		for (const candidate of draftRates) {
+			if (!next.includes(candidate)) next.push(candidate);
+		}
+		extraRates = next;
+		rateDraft = '';
+	}
+	function removeRate(rate: number) {
+		extraRates = extraRates.filter((item) => item !== rate);
+	}
 	const table = $derived(
 		deal === null || v === null || v.spot === null
 			? []
-			: scenarios(
-					deal,
-					v.open,
-					v.spot,
-					v.worked.target_used,
-					v.usdPerQuote,
-					extra
-						.split(/[\s,]+/)
-						.map(Number)
-						.filter((n) => n > 0)
-				).map((s) => ({
-					rate: s.rate.toString(),
-					vs_today: `${s.vs_today_pct >= 0 ? '+' : ''}${s.vs_today_pct.toFixed(1)}%`,
-					usd: s.usd === null ? null : s.usd.toFixed(0),
-					settle: `${s.settled} / ${s.of}`,
-					what: [
-						s.knocked_out ? t('fx.scenario.knocked_out') : '',
-						s.target_reached ? t('fx.scenario.target') : '',
-						s.unknown ? t('fx.scenario.unclear') : ''
-					]
-						.filter(Boolean)
-						.join(' · ')
-				}))
+			: scenarios(deal, v.open, v.spot, v.worked.target_used, v.usdPerQuote, allExtraRates).map(
+					(s) => ({
+						rate: s.rate.toString(),
+						vs_today: `${s.vs_today_pct >= 0 ? '+' : ''}${s.vs_today_pct.toFixed(1)}%`,
+						usd: s.usd === null ? null : s.usd.toFixed(0),
+						settle: `${s.settled} / ${s.of}`,
+						what: [
+							s.knocked_out ? t('fx.scenario.knocked_out') : '',
+							s.target_reached ? t('fx.scenario.target') : '',
+							s.unknown ? t('fx.scenario.unclear') : ''
+						]
+							.filter(Boolean)
+							.join(' · ')
+					})
+				)
 	);
 
 	const recordActions = $derived.by<readonly RecordAction[]>(() => {
@@ -236,12 +255,12 @@
 		{#if v === null || v.spot === null}
 			<p class="text-meta">{t('fx.no_rate')}</p>
 		{:else if deal !== null}
-			<Grid minimum="compact">
+			<Grid as="dl" minimum="compact" data-metrics>
 				{#each [[t('fx.spot'), v.spot.toFixed(4)], [t('fx.state'), t(`fx.state.${v.state}`)], [t('fx.value_today'), v.position?.total_usd == null ? '—' : `USD ${num(v.position.total_usd)}`], [t('fx.ko_distance'), v.position?.ko_distance_pct == null ? '—' : `${v.position.ko_distance_pct.toFixed(2)}%`], [t('fx.target_used'), v.target_used_pct === null ? '—' : `${v.target_used_pct.toFixed(0)}%`], [t('fx.open_fixings'), String(v.open.length)]] as const as [title, value] (title)}
 					<Surface tone="card" padding="md" radius="control">
 						<Stack gap="xs">
-							<p class="text-meta">{title}</p>
-							<p class="text-metric tabular-nums">{value}</p>
+							<dt class="text-meta">{title}</dt>
+							<dd class="text-metric tabular-nums">{value}</dd>
 						</Stack>
 					</Surface>
 				{/each}
@@ -271,9 +290,12 @@
 			{#each watch(deal, v, day.today) as w (w.key)}
 				<Alert.Root variant={w.warn ? 'warning' : 'default'}>
 					<Alert.Description>
-						<Inline gap="xs" align="center">
-							<Icon name={w.warn ? 'lucide:triangle-alert' : 'lucide:info'} class="size-4" />
-							<span>{t(w.key, w.values)}</span>
+						<Inline gap="xs" align="start">
+							<Icon
+								name={w.warn ? 'lucide:triangle-alert' : 'lucide:info'}
+								class="relative top-0.5 size-4 shrink-0"
+							/>
+							<span class="min-w-0 flex-1">{t(w.key, w.values)}</span>
 						</Inline>
 					</Alert.Description>
 				</Alert.Root>
@@ -324,13 +346,50 @@
 {#snippet played()}
 	<Stack gap="sm">
 		<FieldControl id={`${uid}-extra-rates`} label={t('fx.rates_to_try')}>
-			<Input
-				id={`${uid}-extra-rates`}
-				bind:value={extra}
-				inputmode="decimal"
-				placeholder="1.3500, 1.2500"
-			/>
+			<Inline gap="sm" align="center">
+				<div class="min-w-0 flex-1">
+					<Input
+						id={`${uid}-extra-rates`}
+						type="text"
+						inputmode="decimal"
+						enterkeyhint="done"
+						autocomplete="off"
+						bind:value={rateDraft}
+						placeholder={v?.spot == null ? '1.3500' : v.spot.toFixed(4)}
+						onkeydown={(event) => {
+							if (event.key === 'Enter') {
+								event.preventDefault();
+								addRate();
+							}
+						}}
+					/>
+				</div>
+				<Button
+					variant="outline"
+					class="shrink-0"
+					disabled={draftRates.length === 0}
+					onclick={addRate}
+				>
+					<Icon name="lucide:plus" class="size-3.5" />
+					{t('fx.add_rate')}
+				</Button>
+			</Inline>
 		</FieldControl>
+		{#if extraRates.length > 0}
+			<Cluster gap="xs" align="center">
+				{#each extraRates as rate (rate)}
+					<button
+						type="button"
+						class="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-border bg-muted/50 px-2.5 py-1 text-xs font-medium tabular-nums transition-colors hover:bg-accent active:scale-[0.98] pointer-coarse:min-h-10"
+						aria-label={t('fx.remove_rate', { rate: String(rate) })}
+						onclick={() => removeRate(rate)}
+					>
+						<span>{rate}</span>
+						<Icon name="lucide:x" class="size-3 text-muted-foreground" />
+					</button>
+				{/each}
+			</Cluster>
+		{/if}
 		<Table
 			{ctx}
 			of={table}

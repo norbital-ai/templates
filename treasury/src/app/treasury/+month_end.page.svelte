@@ -11,7 +11,16 @@
 		format,
 		use_act
 	} from '@norbital-ai/ui';
-	import { AppShell, Cluster, Cover, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
+	import {
+		AppShell,
+		Bound,
+		Cluster,
+		Grid,
+		Inline,
+		Scroll,
+		Stack,
+		Surface
+	} from '@norbital-ai/ui/layout';
 	import { addMonths, monthEnd, monthStart } from '../../service/calculations/+service.ts';
 	import type { Product } from '../../service/products/+service.ts';
 	import {
@@ -142,16 +151,16 @@
 {/snippet}
 
 {#snippet pick()}
-	<Surface tone="card" padding="xs" radius="control">
-		<Inline
-			as="label"
-			for="treasury-report-month"
-			gap="xs"
-			align="center"
-			class="text-meta"
-			{@attach ctx.ui.landmarks?.anchor('month')}
-		>
-			<span>{t('app.month_end.month')}</span>
+	<Inline
+		as="label"
+		for="treasury-report-month"
+		gap="xs"
+		align="center"
+		class="min-w-0 text-meta"
+		{@attach ctx.ui.landmarks?.anchor('month')}
+	>
+		<span class="shrink-0">{t('app.month_end.month')}</span>
+		<div class="min-w-0 flex-1">
 			<TimeInput
 				{ctx}
 				id="treasury-report-month"
@@ -159,8 +168,8 @@
 				value={month.slice(0, 7)}
 				on_change={(value: string | null) => (picked = value)}
 			/>
-		</Inline>
-	</Surface>
+		</div>
+	</Inline>
 {/snippet}
 
 {#snippet summary()}
@@ -225,12 +234,12 @@
 				{/each}
 			</Grid>
 		{:else}
-			<Grid minimum="compact" data-metrics gap="sm">
+			<Grid as="dl" minimum="compact" data-metrics gap="sm">
 				{#each kpis as kpi (kpi.title)}
 					<Surface tone="card" padding="md" radius="control">
 						<Stack gap="xs">
-							<p class="text-meta">{kpi.title}</p>
-							<p class="text-metric tabular-nums">{kpi.value}</p>
+							<dt class="text-meta">{kpi.title}</dt>
+							<dd class="text-metric tabular-nums">{kpi.value}</dd>
 							<p class="text-meta">{kpi.hint}</p>
 						</Stack>
 					</Surface>
@@ -244,100 +253,125 @@
 	icon="lucide:calendar-check"
 	title={t('app.month_end.title')}
 	description={t('app.month_end.description')}
+	variant="full"
 	actions={pick}
 >
 	{#if failed !== undefined}
-		<EmptyState title={t('app.dashboard.error')} hint={String(failed)} />
+		<Bound size="fill" inset>
+			<EmptyState title={t('app.dashboard.error')} hint={String(failed)} />
+		</Bound>
 	{:else}
-		<Cover size="fill" gap="md" top={summary}>
-			{#if data === undefined}
-				<div aria-busy="true"><TableSkeleton /></div>
-			{:else if data.kind === 'locked_imported'}
-				<EmptyState title={t('app.month_end.imported')} hint={t('app.month_end.imported_hint')} />
-			{:else if data.kind === 'locked'}
-				<Table
-					{ctx}
-					of="month_end_line"
-					key="frozen"
-					where={{ month_end: { eq: data.report_id } }}
-					order_by={{ bank_code: 'asc' }}
-					columns={[
-						'bank_code',
-						'product',
-						'reference',
-						'supplier',
-						'amount',
-						'amount_usd',
-						{
-							field: 'interest_rate_pct',
-							kind: { kind: 'decimal', scale: 2 },
-							align: 'end'
-						},
-						'due_date',
-						{ field: 'accrued_days', align: 'end' },
-						'accrued_interest',
-						'interest_to_maturity',
-						'charges'
-					]}
-					toolbar={{ title: t('app.month_end.lines'), actions, context: { month }, new: false }}
-				/>
-			{:else}
-				<Table
-					{ctx}
-					of={data.lines}
-					columns={[
-						{ field: 'bank_code', label: t('app.month_end.col_bank_code') },
-						{ field: 'product', label: t('app.month_end.col_product'), cell: productCell },
-						{ field: 'reference', label: t('app.month_end.col_reference') },
-						{ field: 'supplier', label: t('app.month_end.col_supplier') },
-						{
-							field: 'amount',
-							label: t('app.month_end.col_amount'),
-							kind: { kind: 'money', currency: 'currency' },
-							align: 'end'
-						},
-						{
-							field: 'amount_usd',
-							label: t('app.month_end.col_amount_usd'),
-							kind: { kind: 'money', currency: 'USD' },
-							align: 'end'
-						},
-						{
-							field: 'interest_rate_pct',
-							label: t('app.month_end.col_interest_rate_pct'),
-							kind: { kind: 'decimal', scale: 2 },
-							align: 'end'
-						},
-						{ field: 'due_date', label: t('app.month_end.col_due_date'), kind: { kind: 'date' } },
-						{
-							field: 'accrued_days',
-							label: t('app.month_end.col_accrued_days'),
-							kind: { kind: 'int' },
-							align: 'end'
-						},
-						{
-							field: 'accrued_interest',
-							label: t('app.month_end.col_accrued_interest'),
-							kind: { kind: 'money', currency: 'currency' },
-							align: 'end'
-						},
-						{
-							field: 'interest_to_maturity',
-							label: t('app.month_end.col_interest_to_maturity'),
-							kind: { kind: 'money', currency: 'currency' },
-							align: 'end'
-						},
-						{
-							field: 'charges',
-							label: t('app.month_end.col_charges'),
-							kind: { kind: 'money', currency: 'USD' },
-							align: 'end'
-						}
-					]}
-					toolbar={{ title: t('app.month_end.lines'), actions, new: false }}
-					on_open={(row) => ctx.open('drawdown', row.drawdown)}
-				/>
-			{/if}
-		</Cover>
+		<Scroll name={t('app.month_end.title')} size="fill" inset>
+			<Stack gap="md">
+				{@render summary()}
+				{#if data === undefined}
+					<div aria-busy="true"><TableSkeleton /></div>
+				{:else if data.kind === 'locked_imported'}
+					<EmptyState title={t('app.month_end.imported')} hint={t('app.month_end.imported_hint')} />
+				{:else if data.kind === 'locked'}
+					<Bound size="viewport">
+						<Table
+							{ctx}
+							of="month_end_line"
+							key="frozen"
+							where={{ month_end: { eq: data.report_id } }}
+							order_by={{ bank_code: 'asc' }}
+							columns={[
+								'bank_code',
+								'product',
+								'reference',
+								'supplier',
+								{ field: 'amount', hide: 'narrow' },
+								'amount_usd',
+								{
+									field: 'interest_rate_pct',
+									kind: { kind: 'decimal', scale: 2 },
+									align: 'end',
+									hide: 'narrow'
+								},
+								'due_date',
+								{ field: 'accrued_days', align: 'end', hide: 'narrow' },
+								'accrued_interest',
+								{ field: 'interest_to_maturity', hide: 'narrow' },
+								{ field: 'charges', hide: 'narrow' }
+							]}
+							toolbar={{
+								title: t('app.month_end.lines'),
+								actions,
+								context: { month },
+								new: false
+							}}
+						/>
+					</Bound>
+				{:else}
+					<Bound size="viewport">
+						<Table
+							{ctx}
+							of={data.lines}
+							columns={[
+								{ field: 'bank_code', label: t('app.month_end.col_bank_code') },
+								{ field: 'product', label: t('app.month_end.col_product'), cell: productCell },
+								{ field: 'reference', label: t('app.month_end.col_reference') },
+								{ field: 'supplier', label: t('app.month_end.col_supplier') },
+								{
+									field: 'amount',
+									label: t('app.month_end.col_amount'),
+									kind: { kind: 'money', currency: 'currency' },
+									align: 'end',
+									hide: 'narrow'
+								},
+								{
+									field: 'amount_usd',
+									label: t('app.month_end.col_amount_usd'),
+									kind: { kind: 'money', currency: 'USD' },
+									align: 'end'
+								},
+								{
+									field: 'interest_rate_pct',
+									label: t('app.month_end.col_interest_rate_pct'),
+									kind: { kind: 'decimal', scale: 2 },
+									align: 'end',
+									hide: 'narrow'
+								},
+								{
+									field: 'due_date',
+									label: t('app.month_end.col_due_date'),
+									kind: { kind: 'date' }
+								},
+								{
+									field: 'accrued_days',
+									label: t('app.month_end.col_accrued_days'),
+									kind: { kind: 'int' },
+									align: 'end',
+									hide: 'narrow'
+								},
+								{
+									field: 'accrued_interest',
+									label: t('app.month_end.col_accrued_interest'),
+									kind: { kind: 'money', currency: 'currency' },
+									align: 'end'
+								},
+								{
+									field: 'interest_to_maturity',
+									label: t('app.month_end.col_interest_to_maturity'),
+									kind: { kind: 'money', currency: 'currency' },
+									align: 'end',
+									hide: 'narrow'
+								},
+								{
+									field: 'charges',
+									label: t('app.month_end.col_charges'),
+									kind: { kind: 'money', currency: 'USD' },
+									align: 'end',
+									hide: 'narrow'
+								}
+							]}
+							toolbar={{ title: t('app.month_end.lines'), actions, new: false }}
+							on_open={(row) => ctx.open('drawdown', row.drawdown)}
+						/>
+					</Bound>
+				{/if}
+			</Stack>
+		</Scroll>
 	{/if}
 </AppShell>

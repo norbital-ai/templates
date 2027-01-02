@@ -478,7 +478,7 @@ export const accountTotals = <const F extends string>(
 	}));
 };
 
-// ── Customer credit standing & overdue positions (former `src/lib/reports/credit.ts`) ──
+// ── Customer credit standing & overdue positions ──
 
 /** Every customer's Kingdee credit position. */
 export const creditRead = {

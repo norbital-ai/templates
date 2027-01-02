@@ -197,11 +197,11 @@
 		gap="md"
 		class={['text-sm', options.subtotal ? 'border-t py-2 font-medium' : 'py-1.5'].join(' ')}
 	>
-		<Stack gap="none">
-			<Inline gap="xs">
+		<Stack gap="none" size="fill" class="min-w-0">
+			<Inline gap="xs" align="start" class="min-w-0">
 				<span
 					class={[
-						'[overflow-wrap:anywhere]',
+						'min-w-0 flex-1 [overflow-wrap:anywhere]',
 						options.muted && !options.subtotal ? 'text-muted-foreground' : ''
 					]
 						.filter(Boolean)
@@ -215,7 +215,7 @@
 								{...props}
 								type="button"
 								aria-label={hint}
-								class="rounded-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
+								class="relative top-0.5 shrink-0 rounded-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
 							>
 								<Icon name="lucide:info" class="size-3.5" />
 							</button>
@@ -282,8 +282,8 @@
 	{:else if record !== null}
 		<Stack gap="lg">
 			{#if contextLine !== '' || currency !== undefined}
-				<Inline justify="between" align="center" gap="md" class="text-xs text-muted-foreground">
-					<span>{contextLine}</span>
+				<Inline justify="between" align="start" gap="md" class="text-xs text-muted-foreground">
+					<span class="min-w-0 flex-1 break-words">{contextLine}</span>
 					{#if currency !== undefined}
 						<span class="shrink-0 text-overline">{currency}</span>
 					{/if}

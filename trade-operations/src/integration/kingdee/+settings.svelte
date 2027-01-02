@@ -2,8 +2,8 @@
 so nobody types an internal ID; the account identity each feature is pinned to is filled in here and never shown. -->
 <script lang="ts">
 	import type { IntegrationSettingsProps } from '@norbital-ai/fuselage/page';
-	import { Badge, Button, Combobox, format, Icon, Input } from '@norbital-ai/ui';
-	import { Stack } from '@norbital-ai/ui/layout';
+	import { Badge, Button, Combobox, FieldControl, format, Icon, Input } from '@norbital-ai/ui';
+	import { Stack, Surface } from '@norbital-ai/ui/layout';
 	import { Predicate, Result, Schema } from 'effect';
 	import type { Snippet } from 'svelte';
 	import SettingRow from '../../lib/ui/setting-row.svelte';
@@ -361,51 +361,80 @@ so nobody types an internal ID; the account identity each feature is pinned to i
 							</summary>
 							<ul class="flex flex-col gap-2 pt-2">
 								{#each Object.entries(rules) as [id, rule] (id)}
-									<li
-										class="group grid items-center gap-2 @xl:grid-cols-[minmax(0,1fr)_7rem_14rem_2rem]"
-									>
-										<span class="truncate text-sm">{termName(id)}</span>
-										<Input
-											type="number"
-											min="0"
-											max="3660"
-											value={String(rule.creditDays)}
-											{disabled}
-											aria-label={ctx.t('kingdee_settings.terms.days')}
-											onchange={(event) => {
-												const creditDays = Math.min(
-													3660,
-													Math.max(0, Math.trunc(Number(event.currentTarget.value) || 0))
-												);
-												setRules({ ...rules, [id]: { ...rule, creditDays } });
-											}}
-										/>
-										<Combobox
-											searchable={false}
-											options={[
-												{ value: 'day', label: ctx.t('kingdee_settings.terms.from_day') },
-												{ value: 'month', label: ctx.t('kingdee_settings.terms.from_month') }
-											]}
-											value={rule.fromMonthEnd ? 'month' : 'day'}
-											{disabled}
-											aria-label={ctx.t('kingdee_settings.terms.from')}
-											on_change={(next) =>
-												setRules({ ...rules, [id]: { ...rule, fromMonthEnd: next === 'month' } })}
-										/>
-										<Button
-											type="button"
-											variant="ghost"
-											size="icon"
-											{disabled}
-											class="pointer-fine:opacity-0 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:opacity-100"
-											aria-label={ctx.t('kingdee_settings.terms.remove')}
-											onclick={() =>
-												setRules(
-													Object.fromEntries(Object.entries(rules).filter(([key]) => key !== id))
-												)}
-										>
-											<Icon name="lucide:x" class="size-4" />
-										</Button>
+									<li>
+										<Surface tone="subtle" padding="sm" radius="control">
+											<div
+												class="grid items-end gap-2 @xl:grid-cols-[minmax(0,1fr)_7rem_14rem_auto] @xl:items-center @xl:[&_label]:sr-only"
+											>
+												<div class="flex min-w-0 items-center justify-between gap-2 @xl:contents">
+													<span class="min-w-0 flex-1 truncate text-sm font-medium @xl:font-normal">
+														{termName(id)}
+													</span>
+													<div class="shrink-0 @xl:order-last">
+														<Button
+															type="button"
+															variant="ghost"
+															size="icon"
+															{disabled}
+															aria-label={ctx.t('kingdee_settings.terms.remove')}
+															onclick={() =>
+																setRules(
+																	Object.fromEntries(
+																		Object.entries(rules).filter(([key]) => key !== id)
+																	)
+																)}
+														>
+															<Icon name="lucide:x" class="size-4" />
+														</Button>
+													</div>
+												</div>
+												<FieldControl
+													id={`kingdee-term-days-${id}`}
+													label={ctx.t('kingdee_settings.terms.days')}
+												>
+													<Input
+														id={`kingdee-term-days-${id}`}
+														type="number"
+														inputmode="numeric"
+														autocomplete="off"
+														enterkeyhint="next"
+														min="0"
+														max="3660"
+														value={String(rule.creditDays)}
+														{disabled}
+														aria-label={ctx.t('kingdee_settings.terms.days')}
+														onchange={(event) => {
+															const creditDays = Math.min(
+																3660,
+																Math.max(0, Math.trunc(Number(event.currentTarget.value) || 0))
+															);
+															setRules({ ...rules, [id]: { ...rule, creditDays } });
+														}}
+													/>
+												</FieldControl>
+												<FieldControl
+													id={`kingdee-term-from-${id}`}
+													label={ctx.t('kingdee_settings.terms.from')}
+												>
+													<Combobox
+														id={`kingdee-term-from-${id}`}
+														searchable={false}
+														options={[
+															{ value: 'day', label: ctx.t('kingdee_settings.terms.from_day') },
+															{ value: 'month', label: ctx.t('kingdee_settings.terms.from_month') }
+														]}
+														value={rule.fromMonthEnd ? 'month' : 'day'}
+														{disabled}
+														aria-label={ctx.t('kingdee_settings.terms.from')}
+														on_change={(next) =>
+															setRules({
+																...rules,
+																[id]: { ...rule, fromMonthEnd: next === 'month' }
+															})}
+													/>
+												</FieldControl>
+											</div>
+										</Surface>
 									</li>
 								{/each}
 								<li class="@xl:w-72">

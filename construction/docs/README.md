@@ -4,7 +4,7 @@
 | -------------------------------------------------- | ------------------------------------------------------------------- |
 | [Overview](../README.md) ([中文](../README.zh.md)) | What the workspace does, in business terms                          |
 | [How it works](architecture.md)                    | The records, the main flows, who may do what, and where the code is |
-| [Norbius's brief](../src/agent/+agent.md)          | What the assistant is told about this workspace                     |
+| [Norbius's brief](../src/agent/+agent.md)          | What Norbius is told about this workspace                           |
 | [Coding-agent guide](../src/agent/AGENTS.md)       | The rules an edit must keep                                         |
 
 ## Run it
@@ -20,7 +20,7 @@ bunx fuselage build             # the release in .norbital/, and the next migrat
 
 Installing needs access to the `@norbital-ai` packages: see [Working with a template](../../README.md#working-with-a-template).
 
-After a schema change, commit the new SQL under `migrations/` with `snapshot.json`, `migrations.lock.json` and `physical.json`. `.norbital/` is generated and never committed.
+After a schema change, commit the new SQL under `migrations/` with `snapshot.json` and `migrations.lock.json`. `.norbital/` is generated and never committed.
 
 ## Set it up
 

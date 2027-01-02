@@ -9,6 +9,7 @@
 		FieldControl,
 		Form,
 		Input,
+		MoneyInput,
 		Picker,
 		SegmentedControl,
 		Sheet,
@@ -17,7 +18,7 @@
 		Tabs,
 		format
 	} from '@norbital-ai/ui';
-	import { AppShell, Cluster, Cover, Grid, Stack, Surface } from '@norbital-ai/ui/layout';
+	import { AppShell, Bound, Cluster, Grid, Scroll, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { PRODUCTS, PRODUCT_CODES, type Product } from '../../service/products/+service.ts';
 	import {
 		CHANGES,
@@ -120,10 +121,24 @@
 			<div {@attach ctx.ui.landmarks?.anchor('invoice')}>
 				<Grid minimum="compact" gap="sm">
 					<FieldControl id="costs-amount" label={t('app.costs.amount')}>
-						<Input id="costs-amount" type="number" inputmode="decimal" bind:value={amount} />
+						<MoneyInput
+							{ctx}
+							id="costs-amount"
+							currency="USD"
+							min={0}
+							value={amount === '' ? null : amount}
+							on_change={(next) => (amount = next === null ? '' : String(next))}
+						/>
 					</FieldControl>
 					<FieldControl id="costs-tenor" label={t('app.costs.tenor')}>
-						<Input id="costs-tenor" type="number" inputmode="numeric" bind:value={tenor} />
+						<Input
+							id="costs-tenor"
+							type="text"
+							inputmode="numeric"
+							enterkeyhint="done"
+							autocomplete="off"
+							bind:value={tenor}
+						/>
 					</FieldControl>
 					<FieldControl id="costs-product" label={t('app.costs.product')}>
 						<Combobox
@@ -186,50 +201,58 @@
 	{:else if data === undefined}
 		<div aria-busy="true"><TableSkeleton /></div>
 	{:else}
-		<Cover size="fill" gap="md" top={calculatorTop}>
-			<Table
-				{ctx}
-				of={quotes}
-				toolbar={{ title: false, new: false }}
-				columns={[
-					{ field: 'bank', label: t('app.line.bank') },
-					{ field: 'facility_name', label: t('app.line.facility') },
-					{ field: 'ok', label: t('app.costs.eligibility'), cell: eligibilityCell },
-					{
-						field: 'rate',
-						label: t('app.costs.rate'),
-						kind: { kind: 'decimal', scale: 2 },
-						align: 'end'
-					},
-					{
-						field: 'interest',
-						label: t('app.dashboard.interest'),
-						kind: { kind: 'money', currency: 'USD' },
-						align: 'end'
-					},
-					{
-						field: 'charges',
-						label: t('app.costs.charges'),
-						kind: { kind: 'money', currency: 'USD' },
-						align: 'end'
-					},
-					{
-						field: 'total',
-						label: t('app.costs.total'),
-						kind: { kind: 'money', currency: 'USD' },
-						align: 'end'
-					},
-					{
-						field: 'all_in_pct',
-						label: t('app.costs.all_in'),
-						kind: { kind: 'decimal', scale: 2 },
-						align: 'end'
-					},
-					{ field: 'notes', label: t('app.costs.notes') }
-				]}
-				{...earmarkCtx !== null ? { on_open: choose } : {}}
-			/>
-		</Cover>
+		<Scroll name={t('app.costs.calculator')} size="fill" inset>
+			<Stack gap="md">
+				{@render calculatorTop()}
+				<Bound size="viewport">
+					<Table
+						{ctx}
+						of={quotes}
+						toolbar={{ title: false, new: false }}
+						columns={[
+							{ field: 'bank', label: t('app.line.bank') },
+							{ field: 'facility_name', label: t('app.line.facility') },
+							{ field: 'ok', label: t('app.costs.eligibility'), cell: eligibilityCell },
+							{
+								field: 'rate',
+								label: t('app.costs.rate'),
+								kind: { kind: 'decimal', scale: 2 },
+								align: 'end',
+								hide: 'narrow'
+							},
+							{
+								field: 'interest',
+								label: t('app.dashboard.interest'),
+								kind: { kind: 'money', currency: 'USD' },
+								align: 'end',
+								hide: 'narrow'
+							},
+							{
+								field: 'charges',
+								label: t('app.costs.charges'),
+								kind: { kind: 'money', currency: 'USD' },
+								align: 'end',
+								hide: 'narrow'
+							},
+							{
+								field: 'total',
+								label: t('app.costs.total'),
+								kind: { kind: 'money', currency: 'USD' },
+								align: 'end'
+							},
+							{
+								field: 'all_in_pct',
+								label: t('app.costs.all_in'),
+								kind: { kind: 'decimal', scale: 2 },
+								align: 'end'
+							},
+							{ field: 'notes', label: t('app.costs.notes') }
+						]}
+						{...earmarkCtx !== null ? { on_open: choose } : {}}
+					/>
+				</Bound>
+			</Stack>
+		</Scroll>
 	{/if}
 {/snippet}
 
@@ -251,32 +274,43 @@
 					field: 'latest_rate',
 					label: t('app.costs.latest_rate'),
 					kind: { kind: 'decimal', scale: 2 },
-					align: 'end'
+					align: 'end',
+					hide: 'narrow'
 				},
 				{
 					field: 'recent_rate',
 					label: t('app.costs.recent_rate'),
 					kind: { kind: 'decimal', scale: 2 },
-					align: 'end'
+					align: 'end',
+					hide: 'narrow'
 				},
-				{ field: 'spread_bps', label: t('app.costs.spread'), kind: { kind: 'int' }, align: 'end' },
+				{
+					field: 'spread_bps',
+					label: t('app.costs.spread'),
+					kind: { kind: 'int' },
+					align: 'end',
+					hide: 'narrow'
+				},
 				{
 					field: 'book_rate',
 					label: t('app.costs.book_rate'),
 					kind: { kind: 'decimal', scale: 2 },
-					align: 'end'
+					align: 'end',
+					hide: 'narrow'
 				},
 				{
 					field: 'charges_pct',
 					label: t('app.charges.pct_of_amount'),
 					kind: { kind: 'decimal', scale: 2 },
-					align: 'end'
+					align: 'end',
+					hide: 'narrow'
 				},
 				{
 					field: 'charges_pa',
 					label: t('app.charges.pct_per_annum'),
 					kind: { kind: 'decimal', scale: 2 },
-					align: 'end'
+					align: 'end',
+					hide: 'narrow'
 				},
 				{
 					field: 'all_in_pct',
@@ -288,7 +322,8 @@
 					field: 'margin_pct',
 					label: t('app.costs.margin'),
 					kind: { kind: 'decimal', scale: 2 },
-					align: 'end'
+					align: 'end',
+					hide: 'narrow'
 				},
 				{
 					field: 'available',

@@ -22,6 +22,7 @@ const labels = {
 		exclusive: 'Unit prices exclude VAT',
 		validity: 'Valid until',
 		payment: 'Payment terms',
+		paymentMethod: 'Payment method',
 		shipping: 'Shipping terms',
 		remarks: 'Contract remarks',
 		product: 'Product',
@@ -45,6 +46,7 @@ const labels = {
 		exclusive: '单价未税',
 		validity: '有效期至',
 		payment: '付款条件',
+		paymentMethod: '付款方式',
 		shipping: '贸易条款',
 		remarks: '合同备注',
 		product: '产品',
@@ -60,7 +62,13 @@ const labels = {
 } as const;
 
 /** The published table layout projects only customer-facing order terms. */
-export function commercialDocument(seal: Terms, locale: Locale, reference: string, date: string) {
+export function commercialDocument(
+	seal: Terms,
+	locale: Locale,
+	reference: string,
+	date: string,
+	paymentMethod?: string
+) {
 	const label = labels[locale];
 	const parties = seal.direction === 'purchasing' ? label.supplier : label.customer;
 	const estimatedDelivery = seal.delivery_on
@@ -76,6 +84,7 @@ export function commercialDocument(seal: Terms, locale: Locale, reference: strin
 		[label.currency, seal.currency],
 		[label.validity, seal.valid_until],
 		[label.payment, seal.payment_terms],
+		[label.paymentMethod, paymentMethod],
 		[label.shipping, seal.shipping_terms],
 		[label.remarks, seal.contract_remarks]
 	].filter(([, value]) => value);

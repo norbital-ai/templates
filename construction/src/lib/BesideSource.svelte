@@ -2,7 +2,7 @@
 <script lang="ts">
 	import type { FileRef } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Image, PdfPreview, SegmentedControl } from '@norbital-ai/ui';
+	import { Combobox, Image, PdfPreview } from '@norbital-ai/ui';
 	import { Cover, Scroll, Split } from '@norbital-ai/ui/layout';
 	import type { Snippet } from 'svelte';
 
@@ -29,11 +29,14 @@
 
 {#snippet choice()}
 	{#if source}
-		<SegmentedControl
-			label={ctx.t('section.source')}
+		<Combobox
+			aria-label={ctx.t('section.source')}
 			options={sources.map(({ id, name }) => ({ value: id, label: name }))}
 			value={source.id}
-			on_change={(id) => (picked = id)}
+			searchable={sources.length > 8}
+			on_change={(id) => {
+				if (id !== null) picked = id;
+			}}
 		/>
 	{/if}
 {/snippet}

@@ -7,11 +7,13 @@
 		EmptyState,
 		enum_text,
 		Icon,
+		RowMenu,
 		SegmentedControl,
 		type SegmentedOption,
 		Sheet,
 		Spinner,
-		Table
+		Table,
+		type ToolbarItem
 	} from '@norbital-ai/ui';
 	import { Bound, Cluster, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { classifyFindingResolution } from '../../../service/bim_remediation/+service.js';
@@ -85,6 +87,26 @@
 	const inspectedRow = $derived(
 		inspectingCode === null ? null : (rows.find((r) => r.id === inspectingCode) ?? null)
 	);
+
+	const toolbarActions = $derived.by<readonly ToolbarItem<FindingRow>[]>(() => [
+		...(canRerun
+			? [
+					{
+						icon: 'lucide:refresh-cw',
+						name: t('bim_bench.rerun_lints'),
+						disabled: () => (busy ? t('bim_workflow.step1_running_title') : null),
+						run: () => onRerun()
+					}
+				]
+			: []),
+		{
+			icon: 'lucide:file-text',
+			name: t('reports.export_pdf'),
+			run: () => {
+				reportOpen = true;
+			}
+		}
+	]);
 </script>
 
 {#snippet authorityControl()}
@@ -96,36 +118,6 @@
 			label={t('models.sop_rules.fields.authority')}
 		/>
 	{/if}
-{/snippet}
-
-{#snippet trailingTools()}
-	<Inline gap="xs" align="center">
-		{#if canRerun}
-			<Button
-				size="icon"
-				variant="outline"
-				disabled={busy}
-				aria-label={t('bim_bench.rerun_lints')}
-				hint={t('bim_bench.rerun_lints')}
-				onclick={onRerun}
-			>
-				{#if busy}
-					<Spinner class="size-3.5" />
-				{:else}
-					<Icon name="lucide:refresh-cw" class="size-3.5" />
-				{/if}
-			</Button>
-		{/if}
-		<Button
-			size="icon"
-			variant="outline"
-			aria-label={t('reports.export_pdf')}
-			hint={t('reports.export_pdf')}
-			onclick={() => (reportOpen = true)}
-		>
-			<Icon name="lucide:file-text" class="size-3.5" />
-		</Button>
-	</Inline>
 {/snippet}
 
 {#snippet statusCell({ row }: { row: FindingRow })}
@@ -161,47 +153,37 @@
 
 {#snippet rowActions(row: FindingRow)}
 	{@const ids = row.raw.sample_express_ids ?? []}
-	{@const active = focusedKey === row.id}
-	<div class="flex items-center px-1">
-		{#if ids.length > 0}
-			<Button
-				size="icon"
-				variant={active ? 'secondary' : 'ghost'}
-				aria-label={t('bim_review.inspect_3d')}
-				hint={t('bim_review.inspect_3d')}
-				onclick={(e) => {
-					e.stopPropagation();
-					onHighlight(ids, `${row.raw.rule_code} · ${row.raw.rule_name}`, row.id);
-				}}
-			>
-				<Icon name="lucide:eye" class="size-3.5" />
-			</Button>
-		{/if}
-		<Button
-			size="icon"
-			variant="ghost"
-			aria-label={t('bim_bench.view_detail')}
-			hint={t('bim_bench.view_detail')}
-			onclick={(e) => {
-				e.stopPropagation();
-				inspectingCode = row.id;
-			}}
-		>
-			<Icon name="lucide:info" class="size-3.5" />
-		</Button>
-	</div>
+	<RowMenu
+		{ctx}
+		actions={[
+			...(ids.length > 0
+				? [
+						{
+							label: t('bim_review.inspect_3d'),
+							run: () => onHighlight(ids, `${row.raw.rule_code} · ${row.raw.rule_name}`, row.id)
+						}
+					]
+				: []),
+			{
+				label: t('bim_bench.view_detail'),
+				run: () => {
+					inspectingCode = row.id;
+				}
+			}
+		]}
+	/>
 {/snippet}
 
 <Stack gap="xs" size="fill">
 	{#if compliance}
 		<Surface tone="card" padding="sm" radius="control">
 			<Cluster align="center" justify="between" gap="sm">
-				<Inline gap="md" align="center">
+				<Cluster gap="md" align="center">
 					<Stack gap="none">
 						<span class="text-meta">{t('bim_compliance.score_label')}</span>
 						<span class="text-metric">{compliance.score_pct}%</span>
 					</Stack>
-					<Inline gap="xs" align="center">
+					<Cluster gap="xs" align="center">
 						<Badge variant="success" class="tabular-nums text-tiny">
 							{`${compliance.pass_count} ${t('bim_bench.status_pass')}`}
 						</Badge>
@@ -215,12 +197,11 @@
 								{`${compliance.fail_count} ${t('bim_bench.status_fail')}`}
 							</Badge>
 						{/if}
-					</Inline>
-				</Inline>
+					</Cluster>
+				</Cluster>
 			</Cluster>
 		</Surface>
 
-		{@render authorityControl()}
 		<Bound size="fill">
 			<Table
 				{ctx}
@@ -239,9 +220,9 @@
 				toolbar={{
 					title: false,
 					description: false,
-					actions: false,
+					actions: toolbarActions,
+					controls: authorityControl,
 					filter: false,
-					trailing: trailingTools,
 					select: false,
 					export: false,
 					new: false
@@ -306,47 +287,50 @@
 
 				<Surface tone="subtle" padding="sm" radius="control">
 					<Stack gap="xs">
-						<Inline justify="between" gap="sm">
-							<span class="text-meta">{t('bim_compliance.col_current')}</span>
-							<span class="font-mono text-xs text-foreground">{f.actual}</span>
-						</Inline>
-						<Inline justify="between" gap="sm">
-							<span class="text-meta">{t('bim_compliance.expected')}</span>
-							<span class="font-mono text-xs text-foreground">{f.expected}</span>
-						</Inline>
-						<Inline justify="between" gap="sm">
-							<span class="text-meta">{t('bim_bench.col_affected')}</span>
-							<span class="font-mono text-xs tabular-nums text-foreground">{f.affected_count}</span>
-						</Inline>
+						<Cluster justify="between" align="baseline" gap="sm">
+							<span class="shrink-0 text-meta">{t('bim_compliance.col_current')}</span>
+							<span class="min-w-0 font-mono text-xs break-words text-foreground">{f.actual}</span>
+						</Cluster>
+						<Cluster justify="between" align="baseline" gap="sm">
+							<span class="shrink-0 text-meta">{t('bim_compliance.expected')}</span>
+							<span class="min-w-0 font-mono text-xs break-words text-foreground">{f.expected}</span
+							>
+						</Cluster>
+						<Cluster justify="between" align="baseline" gap="sm">
+							<span class="shrink-0 text-meta">{t('bim_bench.col_affected')}</span>
+							<span class="min-w-0 font-mono text-xs tabular-nums text-foreground"
+								>{f.affected_count}</span
+							>
+						</Cluster>
 					</Stack>
 				</Surface>
 
 				{#if f.remediation}
 					<Stack gap="xs">
 						<span class="text-overline">{t('models.sop_rules.fields.remediation')}</span>
-						<p class="text-sm text-foreground">{f.remediation}</p>
+						<p class="min-w-0 text-sm break-words text-foreground">{f.remediation}</p>
 					</Stack>
-				{/if}
-
-				{#if (f.sample_express_ids?.length ?? 0) > 0}
-					<Button
-						variant="secondary"
-						onclick={() => {
-							onHighlight(
-								f.sample_express_ids ?? [],
-								`${f.rule_code} · ${f.rule_name}`,
-								f.rule_code
-							);
-							inspectingCode = null;
-						}}
-					>
-						<Icon name="lucide:eye" class="size-3.5" />
-						{t('bim_review.inspect_3d')}
-					</Button>
 				{/if}
 			</Stack>
 		</Bound>
 	{/if}
+	{#snippet footer()}
+		{#if inspectedRow && (inspectedRow.raw.sample_express_ids?.length ?? 0) > 0}
+			{@const f = inspectedRow.raw}
+			<Inline justify="end" class="w-full">
+				<Button
+					variant="secondary"
+					onclick={() => {
+						onHighlight(f.sample_express_ids ?? [], `${f.rule_code} · ${f.rule_name}`, f.rule_code);
+						inspectingCode = null;
+					}}
+				>
+					<Icon name="lucide:eye" class="size-3.5" />
+					{t('bim_review.inspect_3d')}
+				</Button>
+			</Inline>
+		{/if}
+	{/snippet}
 </Sheet>
 
 {#if reportOpen}

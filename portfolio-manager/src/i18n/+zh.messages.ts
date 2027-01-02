@@ -122,6 +122,7 @@ export default messages({
 	'component.report_trend': '近期报告中的净资产',
 	'component.report_allocation': '资产配置（占总资产 %）',
 	'component.report_pnl': '各持仓盈亏（{currency}）',
+	'component.report_pnl_summary': '{count} 项已计价持仓',
 	'component.report_instrument': '标的',
 	'component.report_level': '点位',
 	'component.report_change': '日',

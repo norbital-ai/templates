@@ -112,6 +112,7 @@ export default messages({
 	'component.report_trend': 'Net assets over the recent reports',
 	'component.report_allocation': 'Allocation, % of assets',
 	'component.report_pnl': 'P&L by line, {currency}',
+	'component.report_pnl_summary': '{count} priced positions',
 	'component.report_instrument': 'Instrument',
 	'component.report_level': 'Level',
 	'component.report_change': 'Day',

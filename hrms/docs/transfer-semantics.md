@@ -90,7 +90,7 @@ Service for leave bands is a property of the person's stints, not of the latest 
 
 ## 5. Operator sequence
 
-1. Open the person's profile, Contract tab. An open stint offers **Transfer** and **Terminate**; with none open, the tab offers **Hire** or **Rehire**.
+1. Open the person's profile, Contract tab. An open stint offers **Transfer** and **End contract / Offboard**; with none open, the tab offers **Hire** or **Rehire**.
 2. **Transfer** is one sheet: the first of the month the next stint starts, the company, and the terms and statutory parameters carried over. For a company under another law it says that the employment ends as an exit, and asks the ground, whether to pay out leave, the day final pay is due and, where a loan is owed, whether to settle it from final pay instead of opening it again there. Confirming ends the stint the day before, starts the next and takes the loans along, all in one write: it commits whole or not at all.
-3. **Terminate** is one sheet: the last day, the ground, whether to pay out leave, the day final pay is due and the reason. It shows what each loan still owes. Confirming records the exit and settles the loans in one write.
+3. **End contract / Offboard** is one sheet: the last day, the ground, whether to pay out leave, the day final pay is due and the reason. It shows what each loan still owes. Confirming records the exit and settles the loans in one write.
 4. Run the old entity's final payroll for the exit period; then run the new entity.

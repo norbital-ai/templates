@@ -34,7 +34,7 @@ Who is charged, by engagement:
 
 A piece or task worker's contributions stand on the average of the last three months with pay, and their religious allowance and severance on the last twelve.
 
-`ROSTER_PREGNANT_NIGHT` reads the `PREGNANCY` event on the employment, which HR records from 28 October 2026, against the planned shift, the planned overtime and the clocked hours of the day. `ROSTER_UNDER_13` refuses anyone under 13, and from 28 October 2026 anyone under 15 (14 on a placement), and holds a worker under 18 to three hours by day. `ROSTER_WEEKLY_OVERTIME` counts the planned overtime of a week against 18 hours.
+`ROSTER_PREGNANT_NIGHT` reads the `PREGNANCY` event on the employment, which HR records from 28 October 2026, against the planned shift, the planned overtime and the clocked hours of the day. `ROSTER_UNDER_13` warns on anyone under 13, and from 28 October 2026 on anyone under 15 (14 on a placement) and on a worker under 18 given more than three hours or work outside the day. `ROSTER_WEEKLY_OVERTIME` counts the planned overtime of a week against 18 hours.
 
 A tax the employer bears is income of the employee from 2027-01-01 (PMK 168/2023 art.5(2)), worked out as tax on tax; the months of 2026 stand as they were reconciled. Someone who turned from consultant, intern or apprentice to employee within the year is taxed at its end without the months of fees.
 
@@ -139,9 +139,9 @@ These checks still need information or decisions outside the statutory calculati
 
 ## How it is verified
 
-- **Mechanisms and invariants are proved formally.** `bunx fuselage check` validates declarations, migrations, SQL/policy `EXPLAIN` plans, and seed schemas; `bunx fuselage verify` proves manifest laws and exhaustively model-checks the colocated `src/service/**/+verify.tla.ts` specs. They prove mechanisms and structural invariants, never that a seeded rate or threshold is the law.
-- **The seed is checked for form.** `bunx fuselage check` validates the nine public laws as they ship against the compiled model schema, and write-time law validation enforces ascending change dates, valid references, and closed-set fields on save. It asserts no figure.
+- **The code is checked and its pure services are proved.** `bunx fuselage check` validates declarations, migrations, SQL/policy `EXPLAIN` plans, and seed rows; `bunx fuselage verify` proves manifest laws and exhaustively model-checks the colocated `src/service/**/+verify.tla.ts` specs ([what each proves](0007-corrections-and-integrity.md#14-how-it-is-verified)). Neither says that a seeded rate or threshold is the law.
+- **The seed is checked for form.** `bunx fuselage check` reads the nine public laws as they ship by the fields of their models. What a law must hold together (its shape, its subtotal chain, what its formulas read) is checked when a law is saved ([the architecture](0001-hrms-calculation-architecture.md#how-the-law-changes)). Neither asserts a figure.
 - **Legal values are proved by reconciliation.** Private data is run through the seed and reconciled, payslip line by payslip line, to real payrolls. That data and its record are kept outside this repository.
 - **Reconciled to real payrolls:** MY, ID, PH.
-- **Not reconciled to a real payroll:** CN, JP, SG, TH, TW, VN. Their rows are encoded from the statutes each row cites and validated structurally by `bunx fuselage check` and `bunx fuselage verify`.
-- **Every row names its statute.** A reader can check a value against the row's `references` in Settings, or in the seed file `seed/public/jurisdiction/<CODE>/jurisdiction_change.json`.
+- **Not reconciled to a real payroll:** CN, JP, SG, TH, TW, VN. Their rows are encoded from the statutes each row cites.
+- **Every row names its statute,** in its `references`, but for the Philippine effect `BIR_WITHHOLDING_AGENT_REGISTRATION`, which cites it in its formulas. A reader can check a value against the row's `references` in Settings, or in the seed file `seed/public/jurisdiction/<CODE>/jurisdiction_change.json`.

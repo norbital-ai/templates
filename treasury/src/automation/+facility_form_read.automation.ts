@@ -39,16 +39,16 @@ export default automation({
 	policies: ['facility_forms'],
 	starters: ['treasury', 'purchasing'],
 	run: function* ({ form }, ctx) {
+		const facility_form = yield* ctx.query.facility_form({
+			name: 'row',
+			where: { id: { in: form.map((f) => f.id) } }
+		});
+		const ownerByForm = new Map(facility_form.rows.map((r) => [r.id, r.created_by]));
 		if (ctx.trigger.kind === 'person') {
 			const starter = ctx.starter;
 			if (starter === null) return yield* ctx.refuse('errors.form_owner');
 			if (!starter.policies.includes('treasury') && starter.policies.includes('purchasing')) {
-				const facility_form = yield* ctx.query.facility_form({
-					name: 'row',
-					where: { id: { in: form.map((f) => f.id) } }
-				});
-				const owners = new Map(facility_form.rows.map((r) => [r.id, r.created_by]));
-				const away = form.findIndex((f) => owners.get(f.id) !== starter.id);
+				const away = form.findIndex((f) => ownerByForm.get(f.id) !== starter.id);
 				if (away >= 0) return yield* ctx.refuse('errors.form_owner', { row: away });
 			}
 		}
@@ -187,8 +187,15 @@ export default automation({
 						where: { po_number: { in: lookupPoNumbers } },
 						limit: lookupPoNumbers.length
 					})).rows;
-		const poByNumber = new Map(poRows.map((row) => [row.po_number, row.id]));
-		for (const { f, po, proforma, customer, facility_required, notes, po_number } of planned)
+		for (const { f, po, proforma, customer, facility_required, notes, po_number } of planned) {
+			const formOwner = ownerByForm.get(f.id);
+			const matchedPoId =
+				po_number === null
+					? null
+					: (poRows.find(
+							(row) =>
+								row.po_number === po_number && (formOwner == null || row.created_by === formOwner)
+						)?.id ?? null);
 			updates.push({
 				target: targetOf(f),
 				set: {
@@ -215,12 +222,12 @@ export default automation({
 								? `PO ${customer.customer_po_number}`
 								: `${customer.customer} · PO ${customer.customer_po_number}`
 					),
-					purchase_order:
-						f.purchase_order ?? (po_number === null ? null : (poByNumber.get(po_number) ?? null)),
+					purchase_order: f.purchase_order ?? matchedPoId,
 					read_status: notes.length > 1 ? 'differs' : 'checked',
 					read_note: notes.join('\n')
 				}
 			});
+		}
 		if (updates.length > 0)
 			yield* ctx.transaction([
 				ctx.update.facility_form(updates),

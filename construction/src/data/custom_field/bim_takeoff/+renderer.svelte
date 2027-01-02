@@ -163,7 +163,7 @@
 	}
 
 	const inlineCellInputClass =
-		'h-7 border-transparent bg-transparent text-right font-mono text-xs hover:border-input focus:border-input focus:bg-background disabled:cursor-default disabled:border-transparent disabled:bg-transparent disabled:opacity-100';
+		'border-border/60 bg-surface-input/50 text-right font-mono text-xs hover:border-input focus:border-input focus:bg-background disabled:cursor-default disabled:border-transparent disabled:bg-transparent disabled:opacity-100';
 
 	const columns = $derived([
 		{
@@ -196,14 +196,14 @@
 		{
 			field: 'waste_factor_pct' as const,
 			label: t('bim_costing.col_waste'),
-			width: 84,
+			width: 96,
 			align: 'end' as const,
 			cell: wasteCell
 		},
 		{
 			field: 'unit_rate' as const,
 			label: t('bim_costing.col_rate'),
-			width: 104,
+			width: 116,
 			align: 'end' as const,
 			cell: rateCell
 		},
@@ -245,6 +245,8 @@
 			<Input
 				bind:value={bulkPctInput}
 				type="number"
+				inputmode="decimal"
+				step="any"
 				disabled={view.disabled}
 				placeholder={t('bim_costing.bulk_pct_placeholder')}
 				aria-label={t('bim_costing.bulk_adjust_rate')}
@@ -285,6 +287,7 @@
 	{#if view.mode === 'edit'}
 		<Inline gap="xs" align="center" justify="end">
 			<Input
+				inputmode="decimal"
 				aria-label={t('bim_costing.col_measured')}
 				value={row.measured_qty}
 				disabled={view.disabled}
@@ -302,6 +305,7 @@
 	{#if view.mode === 'edit'}
 		<Inline gap="xs" align="center" justify="end">
 			<Input
+				inputmode="decimal"
 				aria-label={t('bim_costing.col_waste')}
 				value={row.waste_factor_pct}
 				disabled={view.disabled}
@@ -318,6 +322,7 @@
 {#snippet rateCell({ row }: { row: TakeoffTableRow })}
 	{#if view.mode === 'edit'}
 		<Input
+			inputmode="decimal"
 			aria-label={t('bim_costing.col_rate')}
 			value={row.unit_rate}
 			disabled={view.disabled}

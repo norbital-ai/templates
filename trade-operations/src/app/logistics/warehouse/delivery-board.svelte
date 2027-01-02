@@ -18,6 +18,7 @@
 		Icon,
 		Label,
 		TimeRangeInput,
+		Tooltip,
 		cn,
 		format,
 		virtual_list,
@@ -25,18 +26,12 @@
 		type ScopeBarItem
 	} from '@norbital-ai/ui';
 	import { PersistedState } from '@norbital-ai/ui/behaviors';
-	import { Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
-	import {
-		DECIMAL_ZERO,
-		addDecimal,
-		cmpDecimal,
-		type ScaledDecimal
-	} from '@norbital-ai/fuselage/pure';
+	import { Cluster, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
+	import { DECIMAL_ZERO, cmpDecimal, type ScaledDecimal } from '@norbital-ai/fuselage/pure';
 	import { Schema } from 'effect';
 	import {
 		expiryDisplay,
 		knownThrough,
-		othersName,
 		reservationExpiry,
 		shownQty,
 		shownText,
@@ -44,12 +39,13 @@
 		signedText
 	} from '../../../lib/cover.js';
 	import {
+		balanceOn,
 		boardDays,
+		changeOn,
 		rowDays,
 		sumDay,
 		type BoardItem,
 		type Books,
-		type DaySum,
 		type ItemState,
 		type Showing
 	} from '../../../service/delivery_board/+service.js';
@@ -138,9 +134,10 @@
 	const ROW_REM = 3;
 	const BAND_REM = 1.5;
 	const day = ctx.clock('day');
-	const narrow = typeof window !== 'undefined' && window.innerWidth < 640;
-	const productRem = narrow ? 9.5 : 17.5;
-	const DAY_REM = narrow ? 6 : 7;
+	let boardWidth = $state(0);
+	const narrow = $derived(boardWidth > 0 && boardWidth < 640);
+	const productRem = $derived(narrow ? 9.5 : 17.5);
+	const dayRem = $derived(narrow ? 6 : 7);
 
 	/** The first day Kingdee's books are shown for. */
 	const earliest = $derived(PlainDate.addDays(day.today, -BOOK_DAYS));
@@ -554,12 +551,13 @@
 	};
 	let viewWidth = $state(0);
 	const sizes = $derived.by(() => {
+		const width = viewWidth || boardWidth;
 		const least = productRem * remPx;
-		const room = viewWidth - least;
-		if (room <= 0) return { product: least, day: DAY_REM * remPx, fit: 1 };
-		const fit = Math.max(Math.floor(room / (DAY_REM * remPx)), 1);
+		const room = width - least;
+		if (room <= 0) return { product: least, day: dayRem * remPx, fit: 1 };
+		const fit = Math.max(Math.floor(room / (dayRem * remPx)), 1);
 		const day = Math.floor(room / fit);
-		return { product: viewWidth - day * fit, day, fit };
+		return { product: width - day * fit, day, fit };
 	});
 	const productPx = $derived(sizes.product);
 	const dayPx = $derived(sizes.day);
@@ -607,6 +605,69 @@
 		)
 	);
 
+	// Mobile day-strip state (`< @xl` = 36rem = 576px container width)
+	let mobileDay = $state<PlainDate | null>(null);
+	const activeDayIndex = $derived.by(() => {
+		if (dates.length === 0) return -1;
+		if (mobileDay !== null) {
+			const picked = dates.indexOf(mobileDay);
+			if (picked >= 0) return picked;
+		}
+		const todayIndex = dates.indexOf(day.today);
+		return todayIndex >= 0 ? todayIndex : 0;
+	});
+	const activeDate = $derived(activeDayIndex >= 0 ? (dates[activeDayIndex] ?? null) : null);
+	const revealDay = (node: HTMLElement) => {
+		node.scrollIntoView({ inline: 'center', block: 'nearest' });
+	};
+	const mobileCellByRow = $derived.by(() => {
+		const map = new Map<
+			string,
+			{ readonly text: string; readonly change: string | null; readonly tone: string }
+		>();
+		if (activeDate === null || (boardWidth > 0 && boardWidth >= 576)) return map;
+		for (const row of shownRows) {
+			const { books } = row;
+			const left = books ? balanceOn(books, day.today, activeDate) : null;
+			if (!books || left === null) {
+				map.set(row.id, { text: '—', change: null, tone: 'text-muted-foreground' });
+				continue;
+			}
+			const change = changeOn(books, day.today, activeDate);
+			const moved = change !== null && cmpDecimal(change, DECIMAL_ZERO) !== 0;
+			map.set(row.id, {
+				text: shownText(ctx, left, books.unit) ?? '—',
+				change: moved ? signedText(ctx, change, books.unit) : null,
+				tone:
+					cmpDecimal(left, DECIMAL_ZERO) < 0
+						? 'font-medium text-destructive'
+						: moved
+							? 'font-medium'
+							: 'text-muted-foreground'
+			});
+		}
+		return map;
+	});
+	const dayAlertTone = $derived.by(() => {
+		const map = new Map<PlainDate, 'destructive' | 'warning' | 'active'>();
+		if (boardWidth > 0 && boardWidth >= 576) return map;
+		for (const date of dates) {
+			let worst: 'destructive' | 'warning' | 'active' | null = null;
+			for (const row of shownRows) {
+				const moving = sumDay(row.days.get(date));
+				if (!moving) continue;
+				if (moving.state === 'short' || moving.state === 'late') {
+					worst = 'destructive';
+					break;
+				}
+				if (moving.state === 'incomplete') worst = 'warning';
+				else if (worst === null) worst = 'active';
+			}
+			if (worst !== null) map.set(date, worst);
+		}
+		return map;
+	});
+
 	const tones: Readonly<Record<ItemState, string>> = {
 		short: 'text-destructive underline underline-offset-2',
 		late: 'text-destructive underline underline-offset-2',
@@ -617,56 +678,6 @@
 	};
 	const ordersText = (count: number) =>
 		count === 1 ? ctx.t('plan.board.order') : ctx.t('plan.board.orders', { count });
-
-	/** Rich policy-safe cell breakdown computed lazily on hover/focus (zero mount cost across 1,000+ cells). */
-	const cellDetails = (
-		row: Row,
-		date: PlainDate,
-		cell: { readonly text: string; readonly change: string | null },
-		moving: DaySum | null
-	) => {
-		const meta = dateMetaByDay.get(date);
-		const unit = row.books?.unit ?? null;
-		const unitLabel = shownUnit(ctx, unit);
-		const header = [
-			row.product,
-			row.warehouse,
-			meta?.formatted ?? format({ kind: 'date' }, date, { locale: ctx.locale })
-		].join(' · ');
-		const balanceLine = [
-			`${cell.text}${unitLabel ? ` ${unitLabel}` : ''}`,
-			...(cell.change === null ? [] : [`(${cell.change})`]),
-			...(moving === null
-				? []
-				: [ordersText(moving.orders), ctx.t(`plan.board.state.${moving.state}`)])
-		].join(' ');
-		const items = row.days.get(date) ?? [];
-		if (items.length === 0) return `${header}\n${balanceLine}`;
-		const expText =
-			meta?.expiryText ??
-			expiryDisplay(ctx, reservationExpiry(date, reservationReleaseDays, day.today)).text;
-		const orderLines = items.slice(0, 6).map((item) => {
-			const who =
-				item.of.kind === 'order'
-					? item.of.number
-					: othersName(ctx, item.side === 'out' ? 'sales' : 'purchasing', item.of.lines);
-			const totalQty =
-				item.quantity !== null && item.reserved !== undefined
-					? addDecimal(item.quantity, item.reserved)
-					: (item.quantity ?? item.reserved ?? null);
-			const qtyStr = totalQty !== null ? (shownText(ctx, totalQty, unit) ?? '') : '';
-			const sign = item.side === 'out' ? '−' : '+';
-			const resNote =
-				item.reserved !== undefined && cmpDecimal(item.reserved, DECIMAL_ZERO) > 0
-					? ` (${ctx.t('stock.timeline.reserved', {
-							quantity: `${shownText(ctx, item.reserved, unit) ?? ''} ${unitLabel}`.trim()
-						})} · ${expText})`
-					: '';
-			return `• ${who}: ${qtyStr ? `${sign}${qtyStr} ${unitLabel}`.trim() : '—'}${resNote}`;
-		});
-		if (items.length > 6) orderLines.push(`• +${items.length - 6}…`);
-		return [header, balanceLine, ...orderLines].join('\n');
-	};
 
 	const open = (row: Row, date: PlainDate) => {
 		if (row.productId === null) return;
@@ -719,13 +730,13 @@
 </script>
 
 {#snippet range()}
-	<Inline align="center" gap="xs" class="flex-nowrap">
+	<Cluster align="center" gap="xs">
 		{#if turned !== null}
 			<Button variant="ghost" onclick={() => (turned = null)}>
 				{ctx.t('stock.forecast.today')}
 			</Button>
 		{/if}
-		<Inline align="center" gap="xs" class="flex-nowrap">
+		<Cluster align="center" gap="xs">
 			<Button
 				variant="ghost"
 				size="icon"
@@ -751,8 +762,8 @@
 			>
 				<Icon name="lucide:chevron-right" class="size-4" />
 			</Button>
-		</Inline>
-	</Inline>
+		</Cluster>
+	</Cluster>
 {/snippet}
 
 {#snippet warehouseFilter()}
@@ -766,7 +777,7 @@
 			checked={includeUnauditedSales}
 			on_checked_change={(checked) => (includeUnauditedSales = checked === true)}
 		/>
-		<Label for="delivery-board-unaudited-sos" class="cursor-pointer whitespace-nowrap text-xs">
+		<Label for="delivery-board-unaudited-sos" class="cursor-pointer text-xs">
 			{ctx.t('stock.forecast.include_unaudited_sos')}
 		</Label>
 	</Inline>
@@ -779,7 +790,7 @@
 			checked={includeUnauditedPurchases}
 			on_checked_change={(checked) => (includeUnauditedPurchases = checked === true)}
 		/>
-		<Label for="delivery-board-unaudited-pos" class="cursor-pointer whitespace-nowrap text-xs">
+		<Label for="delivery-board-unaudited-pos" class="cursor-pointer text-xs">
 			{ctx.t('stock.forecast.include_unaudited_pos')}
 		</Label>
 	</Inline>
@@ -822,7 +833,7 @@
 	<th
 		scope="col"
 		style:top={`${BAND_REM}rem`}
-		title={meta?.formatted ?? date}
+		aria-label={meta?.formatted ?? date}
 		class={cn(
 			'sticky z-20 h-10 snap-start border-b bg-card px-2 text-right font-medium',
 			meta?.isWeekend && 'bg-muted text-muted-foreground',
@@ -849,15 +860,15 @@
 	>
 		<button
 			type="button"
-			class="flex size-full flex-col items-stretch justify-center px-2 tabular-nums enabled:hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-			aria-label={`${row.product} · ${row.warehouse} · ${meta?.formatted ?? date} · ${cell.text}`}
+			class="flex size-full flex-col items-stretch justify-center px-2 tabular-nums transition-colors enabled:hover:bg-surface-hover enabled:active:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+			aria-label={[
+				row.product,
+				row.warehouse,
+				meta?.formatted ?? date,
+				cell.text,
+				...(moving ? [ordersText(moving.orders), ctx.t(`plan.board.state.${moving.state}`)] : [])
+			].join(' · ')}
 			disabled={row.held === null}
-			onpointerenter={(event) => {
-				event.currentTarget.title = cellDetails(row, date, cell, moving);
-			}}
-			onfocus={(event) => {
-				event.currentTarget.title = cellDetails(row, date, cell, moving);
-			}}
 			onclick={() => open(row, date)}
 		>
 			<span class={cn('truncate text-right', cell.tone)}>{cell.text}</span>
@@ -907,144 +918,174 @@
 >
 	{#snippet children(shown)}
 		<div class="contents" {@attach take(shown)}></div>
-		<Scroll
-			name={ctx.t('plan.board.title')}
-			axis="both"
-			size="fill"
-			fade={false}
-			class="rounded-lg border bg-card [overflow-anchor:none]"
-			style={`scroll-snap-type: x mandatory; scroll-padding-inline-start: ${productPx}px`}
-		>
-			<table
-				class="table-fixed border-separate border-spacing-0 text-xs"
-				style:width={`${productPx + dates.length * dayPx}px`}
-				aria-label={ctx.t('plan.board.title')}
-				{@attach fits}
-				{@attach opensOn(turned, from)}
-			>
-				<colgroup>
-					<col style:width={`${productPx}px`} />
-					<col span={dates.length} style:width={`${dayPx}px`} />
-				</colgroup>
-				<thead>
-					<tr style:height={`${BAND_REM}rem`}>
-						<th
-							scope="col"
-							rowspan="2"
-							class="sticky top-0 left-0 z-30 border-r border-b bg-card px-3 py-1.5 text-left"
+		<div class="@container flex min-h-0 flex-1 flex-col gap-2" bind:clientWidth={boardWidth}>
+			<!-- Mobile Container (< @xl): Day-strip switcher over product rows -->
+			<div class="flex min-h-0 flex-1 flex-col gap-1.5 @xl:hidden" data-board-mobile>
+				{#if dates.length > 0 && activeDate !== null}
+					<div class="flex shrink-0 items-center gap-1 rounded-lg border bg-card px-1.5 py-1">
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon"
+							disabled={activeDayIndex <= 0}
+							aria-label={ctx.t('component.period_previous')}
+							onclick={() => {
+								const prev = dates[activeDayIndex - 1];
+								if (prev !== undefined) mobileDay = prev;
+							}}
 						>
-							<span class="block font-medium">{ctx.t('cover.column.product')}</span>
-							<span class="block text-micro font-normal text-muted-foreground">
-								{ctx.t('stock.timeline.under')}
-							</span>
-						</th>
-						{#each halves as half (half.name)}
-							{#if half.dates.length > 0}
-								<th
-									scope="colgroup"
-									colspan={half.dates.length}
-									class={cn(
-										'sticky top-0 z-20 bg-card text-left text-micro font-medium text-muted-foreground',
-										half.name === 'ahead' && 'border-l-2 border-l-brand'
-									)}
-								>
-									<span class="sticky inline-block px-2" style:left={`${productPx}px`}>
-										{ctx.t(`stock.timeline.${half.name}`)}
-									</span>
-								</th>
-							{/if}
-						{/each}
-					</tr>
-					<tr>
-						{#each dates as date (date)}{@render dayHead(date)}{/each}
-					</tr>
-				</thead>
-				<tbody>
-					{#if list.on}
-						<tr aria-hidden="true" {@attach list.anchor}>
-							<td
-								colspan={dates.length + 1}
-								class="border-0! p-0! leading-none"
-								style:height={`${list.before}px`}
-							></td>
-						</tr>
-					{/if}
-					{#each visibleRows as row (row.id)}
-						{@const risk = rowRisk(row.id, row.productId)}
-						<tr style:height={`${ROW_REM}rem`}>
-							<th
-								scope="row"
-								class={cn(
-									'sticky left-0 z-10 border-r border-b bg-card p-0 text-left font-normal',
-									risk &&
-										(risk.grave ? 'border-l-2 border-l-destructive' : 'border-l-2 border-l-warning')
-								)}
+							<Icon name="lucide:chevron-left" class="size-4" />
+						</Button>
+						<div class="min-w-0 flex-1">
+							<Scroll
+								axis="x"
+								layout="inline"
+								gap="xs"
+								snap="proximity"
+								fade={false}
+								name={ctx.t('stock.timeline.days')}
 							>
-								<div class="flex flex-col px-3">
+								{#each dates as date, di (date)}
+									{@const meta = dateMetaByDay.get(date)}
+									{@const alert = dayAlertTone.get(date)}
 									<button
 										type="button"
-										class="absolute inset-0 enabled:hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-										aria-label={[
-											row.product,
-											row.under,
-											...(row.reservedHint ? [row.reservedHint] : []),
-											...(risk ? [risk.summary] : [])
-										].join(' · ')}
-										title={[
-											`${row.product} · ${row.warehouse}`,
-											...(row.reservedHint ? [row.reservedHint] : []),
-											...(risk ? [risk.summary] : [])
-										].join('\n')}
-										disabled={row.held === null || row.productId === null}
-										onclick={() =>
-											row.productId !== null &&
-											on_open({
-												product: row.productId,
-												scope: row.scope,
-												showing: { kind: 'all' },
-												...(row.hasReserved || planFilter === 'reserved'
-													? { openOn: 'movements' as const }
-													: {})
-											})}
-									></button>
-									<span class="pointer-events-none relative flex items-center gap-1.5">
-										<span
-											class={cn(
-												'min-w-0 grow truncate text-sm',
-												risk &&
-													(risk.grave ? 'font-medium text-destructive' : 'font-medium text-warning')
-											)}
-											aria-hidden="true"
-										>
-											{row.product}
-										</span>
-										{#if row.reservedPill}
-											<Badge inline variant="info" class="shrink-0 tabular-nums">
-												{row.reservedExpiry
-													? `${row.reservedPill} · ${row.reservedExpiry}`
-													: row.reservedPill}
-											</Badge>
-										{/if}
-									</span>
-									<span
-										class="pointer-events-none relative flex h-3.5 items-center gap-1.5 text-micro"
+										aria-pressed={di === activeDayIndex}
+										aria-label={meta?.formatted ?? date}
+										{@attach di === activeDayIndex ? revealDay : undefined}
+										onclick={() => (mobileDay = date)}
+										class={cn(
+											'relative isolate flex min-h-10 shrink-0 flex-col items-center justify-center rounded-control px-2.5 py-1 text-xs transition-colors active:bg-accent focus-visible:outline-2 focus-visible:outline-ring',
+											di === activeDayIndex
+												? 'bg-brand/10 font-medium text-brand-text'
+												: date === day.today
+													? 'font-medium text-brand-text'
+													: meta?.isWeekend
+														? 'text-muted-foreground/80'
+														: 'text-muted-foreground'
+										)}
 									>
-										<span
-											class="min-w-0 grow truncate text-muted-foreground tabular-nums"
-											aria-hidden="true"
-										>
-											{row.under}
+										<span class="text-micro">{meta?.weekday ?? date}</span>
+										<span class="tabular-nums">{meta?.numbered ?? date}</span>
+										<span class="flex h-1.5 items-center justify-center" aria-hidden="true">
+											{#if alert === 'destructive'}
+												<span class="size-1.5 rounded-full bg-destructive"></span>
+											{:else if alert === 'warning'}
+												<span class="size-1.5 rounded-full bg-warning"></span>
+											{:else if alert === 'active'}
+												<span class="size-1.5 rounded-full bg-brand/60"></span>
+											{/if}
 										</span>
-										{#if row.undated > 0}
-											{@const words = ctx.t('plan.board.undated_title', { count: row.undated })}
-											<button
-												type="button"
+									</button>
+								{/each}
+							</Scroll>
+						</div>
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon"
+							disabled={activeDayIndex >= dates.length - 1}
+							aria-label={ctx.t('component.period_next')}
+							onclick={() => {
+								const next = dates[activeDayIndex + 1];
+								if (next !== undefined) mobileDay = next;
+							}}
+						>
+							<Icon name="lucide:chevron-right" class="size-4" />
+						</Button>
+					</div>
+
+					<Scroll
+						name={ctx.t('plan.board.title')}
+						axis="y"
+						size="fill"
+						class="rounded-lg border bg-card"
+					>
+						<ul class="divide-y divide-border">
+							{#each shownRows as row (row.id)}
+								{@const risk = rowRisk(row.id, row.productId)}
+								{@const cell = mobileCellByRow.get(row.id) ?? {
+									text: '—',
+									change: null,
+									tone: 'text-muted-foreground'
+								}}
+								{@const moving = sumDay(row.days.get(activeDate))}
+								{@const unitLabel = shownUnit(ctx, row.books?.unit ?? null)}
+								<li
+									class={cn(
+										'flex items-stretch gap-2 px-3 py-2',
+										risk &&
+											(risk.grave
+												? 'border-l-2 border-l-destructive'
+												: 'border-l-2 border-l-warning')
+									)}
+								>
+									<button
+										type="button"
+										disabled={row.held === null || row.productId === null}
+										class="flex min-w-0 flex-1 items-start justify-between gap-3 rounded-sm text-left transition-colors enabled:active:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+										onclick={() => open(row, activeDate)}
+									>
+										<div class="flex min-w-0 flex-1 flex-col gap-0.5">
+											<span
 												class={cn(
-													'pointer-events-auto relative shrink-0 tabular-nums after:absolute after:-inset-x-1.5 after:-inset-y-2.5 focus-visible:outline-2 focus-visible:outline-ring',
-													tones.incomplete
+													'break-words text-sm font-medium',
+													risk && (risk.grave ? 'text-destructive' : 'text-warning')
 												)}
-												aria-label={words}
-												title={words}
+											>
+												{row.product}
+											</span>
+											<span class="break-words text-xs text-muted-foreground tabular-nums">
+												{row.under}
+											</span>
+											{#if row.reservedPill || risk}
+												<Cluster gap="xs" align="center" class="pt-0.5">
+													{#if row.reservedPill}
+														<Badge inline variant="info" class="tabular-nums">
+															{row.reservedExpiry
+																? `${row.reservedPill} · ${row.reservedExpiry}`
+																: row.reservedPill}
+														</Badge>
+													{/if}
+													{#if risk}
+														<span
+															class={cn(
+																'text-xs font-medium',
+																risk.grave ? 'text-destructive' : 'text-warning'
+															)}
+														>
+															{risk.summary}
+														</span>
+													{/if}
+												</Cluster>
+											{/if}
+										</div>
+										<div class="flex shrink-0 flex-col items-end gap-0.5 text-right tabular-nums">
+											<span class={cn('text-sm', cell.tone)}>
+												{cell.text}{#if unitLabel && cell.text !== '—'}{' '}{unitLabel}{/if}
+											</span>
+											{#if cell.change}
+												<span class="text-xs text-muted-foreground">{cell.change}</span>
+											{/if}
+											{#if moving}
+												<span class={cn('text-xs', tones[moving.state])}>
+													{ordersText(moving.orders)}
+												</span>
+												{#if moving.state !== 'planned'}
+													<span class="text-micro text-muted-foreground">
+														{ctx.t(`plan.board.state.${moving.state}`)}
+													</span>
+												{/if}
+											{/if}
+										</div>
+									</button>
+									{#if row.undated > 0}
+										<div class="flex shrink-0 items-center">
+											<Button
+												type="button"
+												variant="ghost"
+												class={cn('px-2 text-xs tabular-nums', tones.incomplete)}
+												aria-label={ctx.t('plan.board.undated_title', { count: row.undated })}
 												onclick={() =>
 													row.productId !== null &&
 													on_open({
@@ -1054,26 +1095,226 @@
 													})}
 											>
 												{ctx.t('plan.board.undated', { count: row.undated })}
-											</button>
-										{/if}
+											</Button>
+										</div>
+									{/if}
+								</li>
+							{/each}
+						</ul>
+					</Scroll>
+				{/if}
+			</div>
+
+			<!-- Desktop Container (>= @xl): Full Entity x Date grid -->
+			<div class="hidden min-h-0 flex-1 flex-col @xl:flex">
+				<Scroll
+					name={ctx.t('plan.board.title')}
+					axis="both"
+					size="fill"
+					fade={false}
+					class="rounded-lg border bg-card [overflow-anchor:none]"
+					style={`scroll-snap-type: x mandatory; scroll-padding-inline-start: ${productPx}px`}
+				>
+					<table
+						class="table-fixed border-separate border-spacing-0 text-xs"
+						style:width={`${productPx + dates.length * dayPx}px`}
+						aria-label={ctx.t('plan.board.title')}
+						{@attach fits}
+						{@attach opensOn(turned, from)}
+					>
+						<colgroup>
+							<col style:width={`${productPx}px`} />
+							<col span={dates.length} style:width={`${dayPx}px`} />
+						</colgroup>
+						<thead>
+							<tr style:height={`${BAND_REM}rem`}>
+								<th
+									scope="col"
+									rowspan="2"
+									class="sticky top-0 left-0 z-30 border-r border-b bg-card px-3 py-1.5 text-left"
+								>
+									<span class="block font-medium">{ctx.t('cover.column.product')}</span>
+									<span class="block text-micro font-normal text-muted-foreground">
+										{ctx.t('stock.timeline.under')}
 									</span>
-								</div>
-							</th>
-							{#each dates as date (date)}{@render dayCell(row, date)}{/each}
-						</tr>
-					{/each}
-					{#if list.on && list.after > 0}
-						<tr aria-hidden="true">
-							<td
-								colspan={dates.length + 1}
-								class="border-0! p-0! leading-none"
-								style:height={`${list.after}px`}
-							></td>
-						</tr>
-					{/if}
-				</tbody>
-			</table>
-		</Scroll>
+								</th>
+								{#each halves as half (half.name)}
+									{#if half.dates.length > 0}
+										<th
+											scope="colgroup"
+											colspan={half.dates.length}
+											class={cn(
+												'sticky top-0 z-20 bg-card text-left text-micro font-medium text-muted-foreground',
+												half.name === 'ahead' && 'border-l-2 border-l-brand'
+											)}
+										>
+											<span class="sticky inline-block px-2" style:left={`${productPx}px`}>
+												{ctx.t(`stock.timeline.${half.name}`)}
+											</span>
+										</th>
+									{/if}
+								{/each}
+							</tr>
+							<tr>
+								{#each dates as date (date)}{@render dayHead(date)}{/each}
+							</tr>
+						</thead>
+						<tbody>
+							{#if list.on}
+								<tr aria-hidden="true" {@attach list.anchor}>
+									<td
+										colspan={dates.length + 1}
+										class="border-0! p-0! leading-none"
+										style:height={`${list.before}px`}
+									></td>
+								</tr>
+							{/if}
+							{#each visibleRows as row (row.id)}
+								{@const risk = rowRisk(row.id, row.productId)}
+								<tr style:height={`${ROW_REM}rem`}>
+									<th
+										scope="row"
+										class={cn(
+											'sticky left-0 z-10 border-r border-b bg-card px-2 py-0.5 text-left font-normal',
+											risk &&
+												(risk.grave
+													? 'border-l-2 border-l-destructive'
+													: 'border-l-2 border-l-warning')
+										)}
+									>
+										<div class="flex h-full min-w-0 items-center gap-1.5">
+											<button
+												type="button"
+												class="flex min-w-0 flex-1 flex-col justify-center rounded-sm px-1 py-0.5 text-left transition-colors enabled:hover:bg-surface-hover enabled:active:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+												aria-label={[
+													row.product,
+													row.under,
+													...(row.reservedHint ? [row.reservedHint] : []),
+													...(risk ? [risk.summary] : [])
+												].join(' · ')}
+												disabled={row.held === null || row.productId === null}
+												onclick={() =>
+													row.productId !== null &&
+													on_open({
+														product: row.productId,
+														scope: row.scope,
+														showing: { kind: 'all' },
+														...(row.hasReserved || planFilter === 'reserved'
+															? { openOn: 'movements' as const }
+															: {})
+													})}
+											>
+												<span
+													class={cn(
+														'truncate text-sm',
+														risk &&
+															(risk.grave
+																? 'font-medium text-destructive'
+																: 'font-medium text-warning')
+													)}
+												>
+													{row.product}
+												</span>
+												<span class="truncate text-micro text-muted-foreground tabular-nums">
+													{row.under}
+												</span>
+											</button>
+											{#if row.reservedPill}
+												<Tooltip
+													text={row.reservedHint ?? undefined}
+													side="top"
+													content_class="max-w-72 whitespace-normal"
+												>
+													{#snippet trigger({ props })}
+														<Badge
+															{...props}
+															inline
+															variant="info"
+															tabindex={row.reservedHint ? 0 : undefined}
+															class={cn('shrink-0 tabular-nums', row.reservedHint && 'cursor-help')}
+														>
+															{row.reservedExpiry
+																? `${row.reservedPill} · ${row.reservedExpiry}`
+																: row.reservedPill}
+														</Badge>
+													{/snippet}
+												</Tooltip>
+											{/if}
+											{#if risk}
+												<Tooltip
+													text={risk.summary}
+													side="top"
+													content_class="max-w-72 whitespace-normal"
+												>
+													{#snippet trigger({ props })}
+														<button
+															{...props}
+															type="button"
+															aria-label={risk.summary}
+															class={cn(
+																'hit-expand inline-flex size-6 shrink-0 items-center justify-center rounded-sm transition-colors hover:bg-surface-hover active:bg-accent focus-visible:outline-2 focus-visible:outline-ring',
+																risk.grave ? 'text-destructive' : 'text-warning'
+															)}
+														>
+															<Icon name="lucide:triangle-alert" class="size-3.5" />
+														</button>
+													{/snippet}
+												</Tooltip>
+											{/if}
+											{#if row.undated > 0}
+												{@const words = ctx.t('plan.board.undated_title', { count: row.undated })}
+												<Tooltip
+													text={words}
+													side="top"
+													touch_popover={false}
+													content_class="max-w-72 whitespace-normal"
+												>
+													{#snippet trigger({ props })}
+														{@const { onclick: onTipClick, ...tipProps } = props as {
+															onclick?: (event: MouseEvent) => void;
+														} & Record<string, unknown>}
+														<button
+															{...tipProps}
+															type="button"
+															class={cn(
+																'hit-expand shrink-0 rounded-sm px-1.5 py-1 text-micro tabular-nums transition-colors hover:bg-surface-hover active:bg-accent focus-visible:outline-2 focus-visible:outline-ring',
+																tones.incomplete
+															)}
+															aria-label={words}
+															onclick={(event) => {
+																onTipClick?.(event);
+																if (row.productId !== null)
+																	on_open({
+																		product: row.productId,
+																		scope: row.scope,
+																		showing: { kind: 'undated' }
+																	});
+															}}
+														>
+															{ctx.t('plan.board.undated', { count: row.undated })}
+														</button>
+													{/snippet}
+												</Tooltip>
+											{/if}
+										</div>
+									</th>
+									{#each dates as date (date)}{@render dayCell(row, date)}{/each}
+								</tr>
+							{/each}
+							{#if list.on && list.after > 0}
+								<tr aria-hidden="true">
+									<td
+										colspan={dates.length + 1}
+										class="border-0! p-0! leading-none"
+										style:height={`${list.after}px`}
+									></td>
+								</tr>
+							{/if}
+						</tbody>
+					</table>
+				</Scroll>
+			</div>
+		</div>
 	{/snippet}
 	{#snippet empty()}
 		<Stack size="fill" min_height="18rem">

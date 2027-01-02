@@ -5,11 +5,13 @@
 		Badge,
 		Button,
 		EmptyState,
+		Icon,
 		Map,
 		RecordShell,
 		SegmentedControl,
 		Sheet,
 		Show,
+		Surface,
 		photon_geocoder,
 		toast,
 		type MapPin,
@@ -17,7 +19,7 @@
 		type Point
 	} from '@norbital-ai/ui';
 	import { async_action } from '@norbital-ai/ui/effect';
-	import { AppShell, Inline, Split } from '@norbital-ai/ui/layout';
+	import { AppShell, Bound, Cluster, Inline, Split, Stack } from '@norbital-ai/ui/layout';
 	import { Effect } from 'effect';
 	import {
 		open_alerts,
@@ -39,6 +41,7 @@
 	const opsCtx = $derived(ctx.for('fleet_operations', 'fleet_configuration'));
 
 	let mode = $state<'live' | 'plan'>('live');
+	let pane = $state<0 | 1>(0);
 	let liveTab = $state('routes');
 	let selection = $state<BoardSelection | null>(null);
 	let lastEtaRefresh = $state<{
@@ -203,17 +206,8 @@
 	);
 </script>
 
-{#snippet focus()}
-	{#if selection !== null}
-		<Badge variant="info">{selection.label}</Badge>
-		<Button
-			variant="outline"
-			onclick={() => selection !== null && ctx.open(selection.model, selection.id)}
-		>
-			{t('board.open')}
-		</Button>
-		<Button variant="ghost" onclick={() => (selection = null)}>{t('board.show_all')}</Button>
-	{:else if mode === 'live' && lastEtaRefresh !== null}
+{#snippet etaBadge()}
+	{#if mode === 'live' && lastEtaRefresh !== null}
 		<Badge variant="outline" class="tabular-nums">
 			{lastEtaRefresh.usedGoogle ? t('board.eta_source_google') : t('board.eta_source_estimate')} ·
 			<Show {ctx} kind={{ kind: 'instant' }} value={lastEtaRefresh.at} dense />
@@ -268,7 +262,7 @@
 			toolbar={{
 				title: mode === 'plan' ? t('board.map_plan_title') : t('board.map_live_title'),
 				new: false,
-				trailing: focus,
+				...(mode === 'live' && lastEtaRefresh !== null ? { trailing: etaBadge } : {}),
 				actions:
 					opsCtx !== null
 						? [
@@ -350,14 +344,46 @@
 		{/if}
 	{/snippet}
 
-	<Split
-		size="fill"
-		ratio="wide"
-		collapse="switch"
-		start={map}
-		end={panel}
-		switch_labels={[t('board.switch_map'), t(`board.switch_${mode}`)]}
-	/>
+	<Stack gap="none" size="fill">
+		{#if selection !== null}
+			<Bound inset class="py-1.5">
+				<Surface tone="subtle" padding="xs" radius="control">
+					<Cluster justify="between" align="center" gap="xs">
+						<Badge variant="info" class="max-w-40 truncate">{selection.label}</Badge>
+						<Cluster gap="xs" align="center">
+							<Button
+								variant="outline"
+								onclick={() => selection !== null && ctx.open(selection.model, selection.id)}
+							>
+								{t('board.open')}
+							</Button>
+							<Button
+								variant="outline"
+								class="@[40rem]:hidden"
+								onclick={() => (pane = pane === 0 ? 1 : 0)}
+							>
+								<Icon name={pane === 0 ? 'lucide:list' : 'lucide:map-pin'} class="size-3.5" />
+								{pane === 0 ? t('board.show_list') : t('board.show_on_map')}
+							</Button>
+							<Button variant="ghost" onclick={() => (selection = null)}>
+								{t('board.show_all')}
+							</Button>
+						</Cluster>
+					</Cluster>
+				</Surface>
+			</Bound>
+		{/if}
+		<Split
+			bind:active={pane}
+			size="fill"
+			ratio="wide"
+			collapse="switch"
+			start={map}
+			end={panel}
+			switch_labels={[t('board.switch_map'), t(`board.switch_${mode}`)]}
+			switch_badges={[selection !== null && pane === 1, selection !== null && pane === 0]}
+		/>
+	</Stack>
 </AppShell>
 
 <Sheet open={adding !== null} on_open_change={(open) => !open && stopAdding()}>

@@ -47,7 +47,7 @@ A job holds its scope, contractor, progress, photos and messages. Dispatchers al
 
 - **Field Operations Controllers** and **Contractor (Controller)** run sites, jobs, imports, photo reviews and handovers.
 - **Contractor** sees only the jobs assigned to them and those sites. They update progress and send photos. They cannot create, delete or reassign a job, and never see photo checks or findings.
-- **The WhatsApp assistant** answers questions about jobs and files reports. It cannot create, delete or reassign a job, and it never sees findings. Only members can message it directly; unknown numbers are refused.
+- **The WhatsApp assistant** answers questions about jobs, marks them completed and files reports. In a direct message it works on what the sender may see: a contractor's own jobs, or every job for a dispatcher. In a group you add it to, it works on every job that has a contractor, and never tells the charge or a finding. Only members get an answer.
 
 Messages, reviews and closed findings can never be changed or deleted.
 

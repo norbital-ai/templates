@@ -779,9 +779,9 @@ export default messages({
 		'Adds to or takes from one leave row’s days or one claim row’s limit, in the window that holds the date. An adjustment cannot be edited or deleted: correct a mistake with an opposite one.',
 	'balance.date': 'Date',
 	'balance.row': 'Leave or claim row',
-	'balance.days': 'Days, in half days (negative takes away)',
-	'balance.hours': 'Hours (negative takes away)',
-	'balance.money': 'Amount (negative takes away)',
+	'balance.days': 'Days (in half days)',
+	'balance.hours': 'Hours',
+	'balance.money': 'Amount',
 	'balance.note': 'Cause',
 	'balance.adjusted': 'Balance adjusted',
 	'balance.item': 'Item',
@@ -1455,5 +1455,14 @@ export default messages({
 	'automations.tax_figures.description':
 		'Work out and store each open annual filing task’s tax figures from closed payslips; safe to run again.',
 	'automations.leave_days.description':
-		'What a leave request takes and whether it fits, asked by the leave form before it saves.'
+		'What a leave request takes and whether it fits, asked by the leave form before it saves.',
+	'balance.operation': 'Direction',
+	'balance.operation_add': 'Add',
+	'balance.operation_deduct': 'Deduct',
+	'component.toggle_full_day': 'Toggle full day {date}',
+	'kiosk.copy_url': 'Copy URL',
+	'kiosk.copied_url': 'Copied',
+	'roster.day_strip': 'Days of the month',
+	'roster.add_day': 'Record day',
+	'references.more_count': '+{count} more'
 });

@@ -3,16 +3,16 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Button,
+		Combobox,
 		Icon,
 		Image,
 		PdfPreview,
 		Popover,
-		SegmentedControl,
 		Spinner,
 		label,
 		use_act
 	} from '@norbital-ai/ui';
-	import { Bound, Cover, Inline, Scroll, Split, Stack } from '@norbital-ai/ui/layout';
+	import { Bound, Cluster, Cover, Inline, Scroll, Split, Stack } from '@norbital-ai/ui/layout';
 	import type { Snippet } from 'svelte';
 	import type { Printed } from '../service/documents/+service.js';
 	import { readAgain, type ReadDocument } from './reading.js';
@@ -43,6 +43,8 @@
 	const t = ctx.t;
 	const act = use_act(ctx);
 	let at = $state<{ readonly source: string; readonly page: number | null } | null>(null);
+	let pane = $state<0 | 1>(0);
+	let citationsOpen = $state(false);
 	const shown = $derived(sources.find((one) => one.id === at?.source) ?? sources[0]);
 	const page = $derived(at?.page ?? null);
 	const printed = $derived(
@@ -56,18 +58,20 @@
 </script>
 
 {#snippet pick()}
-	<SegmentedControl
-		label={t('app.sections.evidence')}
+	<Combobox
+		aria-label={t('app.sections.evidence')}
 		options={sources.map((one) => ({ value: one.id, label: one.name }))}
-		value={shown?.id}
-		on_change={(source) => (at = { source, page: null })}
+		value={shown?.id ?? null}
+		on_change={(source) => {
+			if (source !== null) at = { source, page: null };
+		}}
 	/>
 {/snippet}
 
 {#snippet read()}
 	<Stack gap="md">
-		<Inline
-			gap="sm"
+		<Cluster
+			gap="xs"
 			align="center"
 			justify="between"
 			class="min-h-8 pointer-coarse:min-h-9"
@@ -98,7 +102,7 @@
 			</Inline>
 			{#if shown !== undefined && printed.length > 0}
 				{@const source = shown.id}
-				<Popover.Root>
+				<Popover.Root bind:open={citationsOpen}>
 					<Popover.Trigger>
 						{#snippet child({ props })}
 							<Button {...props} variant="outline" class="shrink-0">
@@ -116,7 +120,11 @@
 										<Button
 											variant="ghost"
 											class="h-auto w-full justify-between px-2 py-1.5 text-left"
-											onclick={() => (at = { source, page: entry.page })}
+											onclick={() => {
+												at = { source, page: entry.page };
+												pane = 0;
+												citationsOpen = false;
+											}}
 										>
 											<Stack gap="none" class="min-w-0">
 												<span class="truncate text-xs font-medium text-foreground">
@@ -138,7 +146,7 @@
 					</Popover.Content>
 				</Popover.Root>
 			{/if}
-		</Inline>
+		</Cluster>
 		{@render children()}
 	</Stack>
 {/snippet}
@@ -153,10 +161,11 @@
 		collapse_at="compact"
 		gap="md"
 		switch_labels={[t('app.reading.document'), title]}
+		bind:active={pane}
 		end={read}
 	>
 		{#snippet start()}
-			<Bound height="36rem">
+			<Bound height="min(36rem, calc(100dvh - 14rem))">
 				<Cover size="fill" gap="sm" {...sources.length > 1 ? { top: pick } : {}}>
 					{#if typeof body === 'string'}
 						<Scroll name={t('app.reading.document')} size="fill">

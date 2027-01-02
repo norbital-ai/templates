@@ -205,6 +205,7 @@ export default messages({
 	'jobs.origin.generated': '已提取',
 	'jobs.sources': '来源',
 	'google_doc.open': '在 Google 文档中打开',
+	'google_doc.preview_inline': '在此预览',
 	'google_doc.frame': '{name} 的 Google 文档',
 	'documents.new': '新建文档',
 	'documents.edit': '编辑文档',
@@ -498,6 +499,7 @@ export default messages({
 	'models.companies.fields.follow_up_days': '跟进间隔（天）',
 	'models.companies.fields.researched_at': '调研时间',
 	'models.companies.fields.research_error': '调研问题',
+	'models.companies.fields.cohort_memberships': '批次',
 	'lead.research_hint':
 		'线索进入时在网上调研并附来源；负责人的切入点记录在其联系人上。重新调研可刷新。',
 	'models.companies.fields.progress.in_progress': '进行中',
@@ -609,7 +611,7 @@ export default messages({
 		'{label} 已自 {due_on} 起逾期。\n\n已逾期 {days} 天或以上，已抄送发起人。\n\n处理完成后请在“任务”中标记为已完成。',
 	'notify.meeting_document.no_connection': 'Google 文档未更新：{subject}',
 	'notify.meeting_document.no_connection_help':
-		'会议纪要已就绪，但 Norbius 没有可自行使用的 Google 文档连接，所以关联的文档没有改动。\n\n管理员可在“工作区 → 连接 → MCP”中添加：允许 hq_automation 策略使用，并将其读取和更新工具设为“允许”。然后在该会议中点击“刷新纪要”。此提示只发送一次。',
+		'会议纪要已就绪，但 Norbius 没有可自行使用的 Google 文档连接，所以关联的文档没有改动。\n\n管理员可在“设置 → 连接 → MCP 服务器”中添加：在“允许的策略”中选择 meeting_document_writer，并将其读取和更新工具设为“允许”。然后在该会议中点击“刷新纪要”。此提示只发送一次。',
 
 	// 模型、自动化、集成与连接说明
 	'models.apollo_contacts.description': '从 Apollo 同步的已保存联系人，作为 Apollo 线索来源。',

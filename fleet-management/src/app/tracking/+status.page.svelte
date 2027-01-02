@@ -95,6 +95,7 @@
 						<Inline gap="sm" align="center">
 							<Input
 								id={`${uid}-token`}
+								class="min-w-0 flex-1"
 								value={tokenInput}
 								autocapitalize="none"
 								autocorrect="off"
@@ -139,7 +140,7 @@
 					<Stack gap="md">
 						<Cluster align="center" justify="between" gap="sm">
 							<Stack gap="xs">
-								<span class="font-mono text-xs text-muted-foreground">
+								<span class="font-mono text-xs text-muted-foreground break-words">
 									{delivery.delivery_number} · {submittedToken}
 								</span>
 								<span class="text-heading break-words">{delivery.consignee_name}</span>

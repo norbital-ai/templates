@@ -1,7 +1,6 @@
 import { policy } from '@norbital-ai/fuselage';
 
-const EARMARK_FIELDS = [
-	'status',
+const EARMARK_UPDATE_FIELDS = [
 	'supplier',
 	'product',
 	'currency',
@@ -11,6 +10,8 @@ const EARMARK_FIELDS = [
 	'purpose',
 	'notes'
 ] as const;
+
+const EARMARK_CREATE_FIELDS = ['status', ...EARMARK_UPDATE_FIELDS] as const;
 
 export default policy({
 	audience: 'member',
@@ -35,12 +36,12 @@ export default policy({
 		drawdown: {
 			read: true,
 			create: {
-				fields: [...EARMARK_FIELDS],
+				fields: [...EARMARK_CREATE_FIELDS],
 				where: { status: { eq: 'earmarked' } },
 				refuse: 'errors.finance_earmarks_only'
 			},
 			update: {
-				fields: [...EARMARK_FIELDS],
+				fields: [...EARMARK_UPDATE_FIELDS],
 				where: { status: { eq: 'earmarked' } },
 				refuse: 'errors.finance_earmarks_only'
 			}
@@ -54,7 +55,24 @@ export default policy({
 		fx_fixing: { read: true },
 		fx_document: { read: true },
 		fx_proposal: { read: true },
-		purchase_order: { read: true, update: {} },
+		purchase_order: {
+			read: true,
+			update: {
+				fields: [],
+				invoices: {
+					fields: [
+						'invoice_number',
+						'invoice_date',
+						'currency',
+						'amount',
+						'bank_bill_number',
+						'drawdown',
+						'notes'
+					],
+					lines: { fields: ['po_line', 'quantity', 'amount'] }
+				}
+			}
+		},
 		po_line: { read: true },
 		invoice: { read: true },
 		invoice_line: { read: true },

@@ -1194,5 +1194,14 @@ export default messages({
 		'与 AUTODESK_CLIENT_ID 配对的 OAuth 2.0 客户端密钥。',
 	'timeline.collapse': '折叠',
 	'timeline.expand': '展开',
-	'sustainability.intensity_value': '{value} kgCO₂e/m²'
+	'sustainability.intensity_value': '{value} kgCO₂e/m²',
+	'component.viewer_tools': '视图工具',
+	'component.view_presets': '视角',
+	'component.focus_short': '聚焦',
+	'component.hide_short': '隐藏',
+	'component.isolate_short': '隔离',
+	'bim_settings.material_label': '材料名称',
+	'bim_settings.density_label': '密度 (kg/m³)',
+	'bim_settings.service_key_label': '系统编码',
+	'bim_settings.service_terms_label': '别名（逗号分隔）'
 });

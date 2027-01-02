@@ -230,9 +230,9 @@
 </script>
 
 {#snippet asOf()}
-	<Surface tone="card" padding="xs" radius="control">
-		<Inline as="label" for="treasury-analysis-date" gap="xs" align="center" class="text-meta">
-			<span>{t('app.dashboard.as_of')}</span>
+	<Inline as="label" for="treasury-analysis-date" gap="xs" align="center" class="min-w-0 text-meta">
+		<span class="shrink-0">{t('app.dashboard.as_of')}</span>
+		<div class="min-w-0 flex-1">
 			<TimeInput
 				{ctx}
 				id="treasury-analysis-date"
@@ -240,8 +240,8 @@
 				value={as_of}
 				on_change={(value: string | null) => (picked = value)}
 			/>
-		</Inline>
-	</Surface>
+		</div>
+	</Inline>
 {/snippet}
 
 {#snippet usageBar(bank: { bank: string; limit: string; used: string; earmarked: string })}
@@ -358,12 +358,12 @@
 				<Grid minimum="panel" gap="md">
 					<Surface tone="card" padding="md" radius="control">
 						<Stack gap="md">
-							<Inline justify="between" align="center">
+							<Cluster justify="between" align="center" gap="sm">
 								<h2 class="text-heading">{t('app.dashboard.total_facilities')}</h2>
 								<Badge variant={data.usage.total.high ? 'destructive' : 'outline'}>
 									{data.usage.total.used_pct?.toFixed(0) ?? '—'}% {t('app.dashboard.used')}
 								</Badge>
-							</Inline>
+							</Cluster>
 							<p class="text-metric tabular-nums">{usd(data.usage.total.limit)}</p>
 							<Stack gap="xs">
 								{@render usageBar(data.usage.total)}
@@ -404,8 +404,12 @@
 							</Inline>
 							<Stack gap="sm">
 								{#each data.usage.banks as bank (bank.bank)}
-									<Grid tracks="4rem minmax(0,1fr) 3rem" align="center" gap="sm">
-										<span class="text-sm">{bank.bank}</span>
+									<Grid
+										tracks="minmax(4rem,auto) minmax(0,1fr) minmax(3.25rem,auto)"
+										align="center"
+										gap="sm"
+									>
+										<span class="truncate text-sm">{bank.bank}</span>
 										{@render usageBar(bank)}
 										<span
 											class={['text-right text-meta tabular-nums', bank.high && 'text-destructive']}
@@ -449,16 +453,10 @@
 											: t('app.dashboard.unlocked')}
 									</Badge>
 								</Inline>
-								<Inline
-									as="a"
-									href={ctx.href('treasury', 'month_end')}
-									gap="xs"
-									align="center"
-									class="text-meta"
-								>
+								<Button variant="link" href={ctx.href('treasury', 'month_end')}>
 									<span>{t('app.month_end.title')}</span>
 									<Icon name="lucide:arrow-up-right" class="size-3.5" />
-								</Inline>
+								</Button>
 							</Cluster>
 						</Stack>
 					</Surface>
@@ -470,7 +468,7 @@
 								<Icon name="lucide:percent" class="size-4 text-muted-foreground" />
 							</Inline>
 							<p class="text-metric tabular-nums">{rate(costAll?.rate)}</p>
-							<Grid minimum="compact" data-metrics gap="sm">
+							<Grid minimum="compact" gap="sm">
 								<FieldControl id="treasury-period-preset" label={t('app.dashboard.period')}>
 									<Combobox
 										id="treasury-period-preset"

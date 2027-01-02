@@ -141,6 +141,9 @@
 						<Input
 							id={`${uid}-add-code`}
 							value={draft.code}
+							autocapitalize="none"
+							autocorrect="off"
+							spellcheck={false}
 							oninput={(e) => onPatchDraft({ code: e.currentTarget.value })}
 							disabled={submitting}
 							placeholder={t('models.item_matrix.fields.code')}
@@ -223,6 +226,8 @@
 							oninput={(e) => onPatchDraft({ rate: e.currentTarget.value })}
 							disabled={submitting}
 							type="number"
+							inputmode="decimal"
+							step="any"
 							class="text-right font-mono text-xs tabular-nums"
 						/>
 					</FieldControl>
@@ -236,6 +241,8 @@
 							oninput={(e) => onPatchDraft({ waste: e.currentTarget.value })}
 							disabled={submitting}
 							type="number"
+							inputmode="decimal"
+							step="any"
 							class="text-right font-mono text-xs tabular-nums"
 						/>
 					</FieldControl>
@@ -249,29 +256,34 @@
 							oninput={(e) => onPatchDraft({ carbon: e.currentTarget.value })}
 							disabled={submitting}
 							type="number"
+							inputmode="decimal"
+							step="any"
 							class="text-right font-mono text-xs tabular-nums"
 						/>
 					</FieldControl>
 				</Grid>
-
-				<Cluster justify="end" gap="xs">
-					<Button variant="ghost" disabled={submitting} onclick={onClose}>
-						{t('bim_step.cancel')}
-					</Button>
-					<Button
-						variant="brand"
-						disabled={submitting || !draft.code.trim() || !draft.name.trim()}
-						onclick={onSubmit}
-					>
-						{#if submitting}
-							<Spinner class="size-3.5" />
-						{:else}
-							<Icon name="lucide:plus" class="size-3.5" />
-						{/if}
-						{t('bim_step.create_matrix_item')}
-					</Button>
-				</Cluster>
 			</Stack>
 		</Bound>
 	{/if}
+	{#snippet footer()}
+		{#if draft !== null}
+			<Cluster justify="end" gap="xs" class="w-full">
+				<Button variant="ghost" disabled={submitting} onclick={onClose}>
+					{t('bim_step.cancel')}
+				</Button>
+				<Button
+					variant="brand"
+					disabled={submitting || !draft.code.trim() || !draft.name.trim()}
+					onclick={onSubmit}
+				>
+					{#if submitting}
+						<Spinner class="size-3.5" />
+					{:else}
+						<Icon name="lucide:plus" class="size-3.5" />
+					{/if}
+					{t('bim_step.create_matrix_item')}
+				</Button>
+			</Cluster>
+		{/if}
+	{/snippet}
 </Sheet>

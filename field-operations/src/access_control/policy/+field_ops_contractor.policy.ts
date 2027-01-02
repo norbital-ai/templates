@@ -22,7 +22,23 @@ export default policy({
 				fields: ['status', 'amount_charged', 'location', 'location_address', 'summary'],
 				moves: { status: ['pending->completed', 'completed->pending'] },
 				where: OWN,
-				refuse: 'errors.job_not_yours'
+				refuse: 'errors.job_not_yours',
+				// a completed job's charge is settled: changing it takes reopening the job, which a controller sees
+				verdict: function* (changes, ctx) {
+					const row = changes.findIndex(
+						({ before, after }) =>
+							before.status === 'completed' &&
+							after.status === 'completed' &&
+							after.amount_charged !== before.amount_charged
+					);
+					if (row >= 0) {
+						return yield* ctx.refuse('errors.completed_amount_locked', {
+							field: 'amount_charged',
+							row
+						});
+					}
+					return ctx.allow();
+				}
 			}
 		},
 		photo_evidence: {

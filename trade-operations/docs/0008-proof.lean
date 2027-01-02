@@ -2,8 +2,8 @@
 Stock projection and reservation (0008-stock-projection-and-reservation.md): what is reserved is never more than the
 stock, and a change pushes down only the deliveries it names.
 
-Part 1 is one product in one region, where reservations live. Part 2 is the product over all regions, where the
-projection lives. Part 3 is the impact of one order, live while it is written. Part 4 is the days that have passed: what
+Each part is one product in one warehouse. Part 1 is its reservations. Part 2 is its projection. Nothing here puts two
+warehouses' lists side by side. Part 3 is the impact of one order, live while it is written. Part 4 is days passed: what
 the app says of them is what Kingdee's books say, also after a document is dated back; a day of a month Kingdee has closed
 is final; and a day is read right from the rows of its own month alone, however many years of rows there are. Part 5 is
 every day, passed, today and ahead, after any input dated any day. Check it with:  lean 0008-proof.lean
@@ -12,7 +12,7 @@ It prints the axioms the main statements rest on. Any error means a statement is
 
 /-! ## Part 1. Reservations
 
-One region. `stock` is Kingdee's figure there, the only count of goods: a DO counts once it is audited. `reserved` is
+One warehouse. `stock` is Kingdee's figure there, the only count of goods: a DO counts once it is audited. `reserved` is
 everything reserved there. `today` is what is due today there and not reserved. A delivery whose date has passed is in
 neither: it holds nothing and wants nothing until it has a new date.
 Available = stock - reserved - today. -/
@@ -27,7 +27,7 @@ theorem reserve_leaves_today (stock reserved today x : Nat) (covered : reserved 
     (fits : x ≤ stock - reserved - today) : (reserved + x) + today ≤ stock := by
   omega
 
-/-- GIVE, inside one region. Moving `x` from one delivery's reservation to another's needs nothing Available: the total
+/-- TRANSFER, inside one warehouse. Moving `x` from one delivery's reservation to another's needs nothing Available: the total
 reserved there is the same. -/
 theorem give_is_safe (stock giver taker others x : Nat) (has : x ≤ giver) (safe : giver + taker + others ≤ stock) :
     (giver - x) + (taker + x) + others ≤ stock := by
@@ -59,20 +59,20 @@ theorem a_do_can_wait (stock reserved today x y : Nat) (fits : x ≤ stock - res
     (could : y ≤ stock - reserved) : y ≤ stock - (reserved + x) := by
   omega
 
-/-- THE REGIONS ADD UP. If no region has more reserved than it has in stock, neither has the product as a whole, so
-the projection never starts below zero. -/
+/-- TWO WAREHOUSES ADD UP. If neither has more reserved than it has in stock, neither have the two together. It is a sum
+and no more: what one has left is never there for the other. -/
 theorem regions_add_up (stock₁ stock₂ reserved₁ reserved₂ : Nat) (one : reserved₁ ≤ stock₁)
     (two : reserved₂ ≤ stock₂) : reserved₁ + reserved₂ ≤ stock₁ + stock₂ := by
   omega
 
-/-- A MOVE between regions out of goods nobody reserved there leaves every reservation with its goods. -/
+/-- A MOVE between warehouses out of goods nobody reserved there leaves every reservation with its goods. -/
 theorem move_is_safe (stock reserved y : Nat) (free : y ≤ stock - reserved) (safe : reserved ≤ stock) :
     reserved ≤ stock - y := by
   omega
 
 /-! ## Part 2. The projection
 
-One product, all regions together. The deliveries stand in one list, by date, then by when they were placed, each with
+One product in one warehouse. The deliveries stand in one list, by date, then by when they were placed, each with
 what it still wants and has not reserved. `ahead acc qs` is the running total of what is wanted, down each delivery of
 `qs`, after `acc` wanted before them. A delivery is OK when the goods there by its date are at least its running
 total. -/
@@ -303,7 +303,7 @@ theorem preview_is_what_commit_shows {Rest P D : Type} (project : List (Row Rest
 
 /-! ## Part 4. The days that have passed
 
-One product in one region. Kingdee's books go by the date written on a document: what was there at the end of a day is
+One product in one warehouse. Kingdee's books go by the date written on a document: what was there at the end of a day is
 what it started with, and every audited document dated up to then. Its stock now is the same sum over all of them, also
 those dated ahead. At each read the app works every day out anew from what Kingdee shows then: the stock now, and the
 documents that are audited now, each with its date. -/
@@ -440,7 +440,7 @@ theorem every_day_reads_right_from_its_month (opens : Nat → Bool) (first : Nat
 
 /-! ## Part 5. Every day, after any input
 
-One product as a closed system: what it opened with, its audited stock documents, and its open SO and PO rows. Nothing
+One product in one warehouse: what it opened with, its audited stock documents, and its open SO and PO rows. Nothing
 else moves its balance. Inputs come in any order, dated any day: a document is audited, changed, dated back, dated ahead
 or undone; a row is written, changed, shipped, closed, voided or opened again. After each of them every day, past, today
 or ahead, is what the books and the open rows say. A balance may be below zero: these are whole numbers, not counts. -/

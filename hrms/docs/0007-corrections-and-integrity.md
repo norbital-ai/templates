@@ -27,7 +27,7 @@ One mechanism: **what a month should pay now, less what has been paid for it.** 
 
 The difference is a state, not a history. Any number of edits, deletes and changes back to the old value come out the same: one difference, or none.
 
-**A draft follows.** Every write of something pay is worked out from starts `src/automation/+payroll_calculation.automation.ts`, which goes through each open run again for the people the write can reach. The day itself is one of them: in a month still open a day not over yet counts as planned, and as each company's day turns (`payroll_day`) its open runs are gone through again. What pay is worked out from is one list, `payroll_run/service/inputs.ts`: each input with the fields read of it, the day that places it in a month and whom a write to it reaches. A run's reads and the triggers that start a recalculation pass are made from it. It writes only the payslips that come out differently. The run is `PREPARING` while a pass writes and `DRAFT` on its last page. A formula with no answer leaves the run `PREPARING` and one task says why; once it is put right, the run is a draft again and the task is done.
+**A draft follows.** Every write of something pay is worked out from starts `src/automation/+payroll_calculation.automation.ts`, which goes through each open run again for the people the write can reach. The day itself is one of them: in a month still open a day not over yet counts as planned, and as each company's day turns (`payroll_day`) its open runs are gone through again. What pay is worked out from is one list, `payroll_run/service/inputs.ts`: each input with the day that places it in a month, and whom a write to it reaches. What is read of an input is its model's `payroll` query. The triggers that start a pass are made from the list, and a run reads those models and no other. It writes only the payslips that come out differently. The run is `PREPARING` while a pass writes and `DRAFT` on its last page. A formula with no answer leaves the run `PREPARING`, and the run says why on its own screen (`calculation`: `stuck`). Once the record or the law is put right, it is a draft again by itself.
 
 **Closing makes it real.** `service/closing.ts` calculates nothing, so a run closes at what HR saw. In the same write it posts the leave its payslips gave or settled, marks the entries it paid (`payroll_run_id`) and raises a task for what a leaver still owes. Every other draft that holds one of these people is worked out again.
 
@@ -109,6 +109,7 @@ A run reads roster days, leave, claims and ad hoc entries `as_of: 'approved'`.
 | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | A record is under approval                     | Every month pays it as approved: as it stood before the request, or not at all if the request created it   |
 | The request is approved                        | It reaches its month like any change: an open draft follows, and a closed month is carried by the next run |
+| A reviewer requests changes                    | Only the requester may save it then, and that save starts the review again                                 |
 | The request is rejected                        | Nothing was posted or paid. Nothing to undo                                                                |
 | An off-cycle run names an entry under approval | Refused: HR named it, so it has to be approved first                                                       |
 | Two requests ask for the same leave days       | The second is refused: a waiting request holds its days                                                    |
@@ -138,7 +139,7 @@ A run reads roster days, leave, claims and ad hoc entries `as_of: 'approved'`.
 
 A run that is still `PREPARING` cannot be closed, and a closed run or its payslips can be neither edited nor deleted until the run is reopened.
 
-Four more refusals keep what closed months stand on: a law's currency once a company under it has a closed run; deleting a shift pattern a terms row names; deleting a shift definition a roster day uses; and changing a stint's person or company, which is another stint (a transfer). Nothing else is refused because a month is closed: a shift's hours, a pattern's days, a pay group's cutoff, a company's or a law's time zone, a loan with its instalments, a holiday, a company change or a change of law are corrected where they stand.
+Five more refusals keep what closed months stand on: a law's currency once a company under it has a closed run; renaming, removing or moving a subtotal that pay lines stand under, once such a company has one; deleting a shift pattern a terms row names; deleting a shift definition a roster day uses; and changing a stint's person or company, which is another stint (a transfer). Nothing else is refused because a month is closed: a shift's hours, a pattern's days, a pay group's cutoff, a company's or a law's time zone, a loan with its instalments, a holiday, a company change or a change of law are corrected where they stand.
 
 ## 8. Taking pay back
 
@@ -154,16 +155,16 @@ What stays with HR:
 
 ## 9. Each act, forward and back
 
-| Act                                           | Forward                                                                                         | Back                                                                           |
-| --------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Draft a run                                   | Works itself out and follows every change                                                       | Delete it. Only its payslips go; an entry an off-cycle run named is free again |
-| Close a run                                   | Pays, posts its leave, marks its entries                                                        | Never. Correct the records; the next run carries the difference                |
-| Key, edit, move or delete an entry            | Its month is worked out again; the ledger posts the difference, or the inverse for a delete     | The same, the other way                                                        |
-| Write a terms, parameters, company or law row | Every month it reaches is worked out again                                                      | Edit, move or delete the row                                                   |
-| Record an exit                                | The last payslip settles the leave; the law's duties become tasks; loans settle on the last day | Clear or move the last day (section 11)                                        |
-| Approve a request                             | The decision's own write posts it                                                               | HR corrects or deletes the entry                                               |
-| Fulfil a leaver's recovery task               | No run takes the amount again                                                                   | None: a fulfilled task is locked                                               |
-| Adjust a balance by hand                      | One immutable row on the ledger                                                                 | A second row the other way                                                     |
+| Act                                           | Forward                                                                                         | Back                                                                                                                    |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Draft a run                                   | Works itself out and follows every change                                                       | Delete it. Only its payslips go; an entry an off-cycle run named is free again                                          |
+| Close a run                                   | Pays, posts its leave, marks its entries                                                        | Correct the records; the next run carries the difference. Only the last one closed, before anyone was paid, is reopened |
+| Key, edit, move or delete an entry            | Its month is worked out again; the ledger posts the difference, or the inverse for a delete     | The same, the other way                                                                                                 |
+| Write a terms, parameters, company or law row | Every month it reaches is worked out again                                                      | Edit, move or delete the row                                                                                            |
+| Record an exit                                | The last payslip settles the leave; the law's duties become tasks; loans settle on the last day | Clear or move the last day (section 11)                                                                                 |
+| Approve a request                             | The decision's own write posts it                                                               | HR corrects or deletes the entry                                                                                        |
+| Fulfil a leaver's recovery task               | No run takes the amount again                                                                   | None: a fulfilled task is locked                                                                                        |
+| Adjust a balance by hand                      | One immutable row on the ledger                                                                 | A second row the other way                                                                                              |
 
 ## 10. The ledger moves only with its record
 
@@ -177,8 +178,8 @@ Every ledger row is written with the record that caused it, and only once that r
 - **Held for approval, nothing posts.** On the final approving decision the request's state change and its postings commit as one statement. A refusal, a conflict or a failure leaves the request waiting and the ledger untouched.
 - **A waiting request still holds its days.** The balance does not show it, but the check before a second leave entry counts it.
 - **No balance row, no entry.** An entry for a person whose balance row is not open is refused, in the approving decision too, and so is closing a run that settles their leave.
-- **Sync.** Entitlements owed by rule are settled by the `ledger` automation, one write per 50 balances. It writes the difference between what is owed and what is posted, so a retry writes nothing twice.
-- **A late posting syncs its people.** A leave posting or a manual row in a window that began a year ago or more syncs its people again, so what carried into the next window follows. Every leave year since the person's leave is counted here (`employee_balance.kept_from`) is worked out again, each carrying into the next.
+- **Sync.** Entitlements owed by rule are settled by the `ledger` automation, one write for up to 40 people. It writes the difference between what is owed and what is posted, so a retry writes nothing twice.
+- **A late posting syncs its people, and so does a run closed or reopened.** A leave posting or a manual row in a window that began a year ago or more syncs its people again, so what carried into the next window follows. Every leave year since the person's leave is counted here (`employee_balance.kept_from`) is worked out again, each carrying into the next.
 - **A work event syncs everyone** on its day, and again when one that has begun is changed or deleted: an entitlement rule may read it.
 - **The law's effects on an entry** run under the system identity, whoever keyed the entry, and only once it stands. A request still waiting raises nothing; its approval raises them.
 - **No locks.** No write holds a lock across statements, and nothing here uses a transaction that spans statements.
@@ -208,16 +209,16 @@ No law supersedes an exit's tasks. This routine does, the same way for every jur
 
 A hard invariant (H) must always hold. A watch (W) can be reached by a legitimate act and is only reported.
 
-| #   | Invariant                                                                                      | Enforced by                                                                    |
-| --- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| H1  | A balance figure equals the signed sum of its ledger rows per account, code, period, measure   | The one writer; proved by the tests' oracle                                    |
-| H2  | Every ledger row names its source, period, measure and amount                                  | A database check on `ledger_entry`                                             |
-| H3  | A ledger source that still holds something exists, and a run is one only once it is closed     | Deletes carry inverse postings; enforced at write time                         |
-| H4  | Only posting, sync and HR's manual row write the ledger and the balance                        | The model write rules and the one writer                                       |
-| H6  | An entry shown as paid by a closed run has that run's payslip for its person                   | The closing's own write; checked for runs with a pay date in the last 2 months |
-| H7  | Stints of one person never overlap; one on-cycle run per group and period; a closed run stands | Database constraints and state rules                                           |
-| H9  | No open exit task on a stint that is not an exit, or for a last day that moved                 | The routine in section 11                                                      |
-| W1  | A leave entitlement, or what is left of it, below zero                                         | Enforced by leave balance checks on write                                      |
+| #   | Invariant                                                                                      | Enforced by                                                                       |
+| --- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| H1  | A balance figure equals the signed sum of its ledger rows per account, code, period, measure   | The one writer: both are made from the same movements, in one write (`moved`)     |
+| H2  | Every ledger row names its source, period, measure and amount                                  | A database check on `ledger_entry`                                                |
+| H3  | A ledger source that still holds something exists, and a run is one only once it is closed     | A delete and a reopening carry the inverse of what was posted, in their own write |
+| H4  | Only posting, sync and HR's manual row write the ledger and the balance                        | The model write rules and the one writer                                          |
+| H6  | An entry shown as paid by a closed run has that run's payslip for its person                   | The closing's own write, which marks what its payslips say they paid              |
+| H7  | Stints of one person never overlap; one on-cycle run per group and period; a closed run stands | Database constraints and state rules                                              |
+| H9  | No open exit task on a stint that is not an exit, or for a last day that moved                 | The routine in section 11                                                         |
+| W1  | A leave entitlement, or what is left of it, below zero                                         | The balance check when leave is booked                                            |
 
 A manual deduction may take a window below zero: days taken stay taken, and HR's row is HR's decision. Claims past their yearly limit are not a finding: payroll pays them up to it.
 
@@ -229,18 +230,24 @@ The invariants hold by design: one writer, database constraints, and runs that l
 
 Workspace correctness rests on two static and formal proof gates (`bunx fuselage check` and `bunx fuselage verify`):
 
-- **`bunx fuselage check`** proves TypeScript types, scratch PostgreSQL migration replay, query/policy SQL `EXPLAIN` plans, seed schema validity, and transitive purity/determinism of every `src/service/**/+service.ts`.
+- **`bunx fuselage check`** proves TypeScript types, migration replay on a scratch PostgreSQL, query/policy SQL `EXPLAIN` plans, seed schema validity, and transitive purity/determinism of every `src/service/**/+service.ts`.
 - **`bunx fuselage verify`** proves manifest laws (state reachability, policy transition liveness, and write-trigger acyclicity) and exhaustively model-checks every colocated TLA+ spec under `src/service/**/+verify.tla.ts`:
 
-| Spec in `src/service/`          | Proves                                                                                                  |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `contracts/+verify.tla.ts`      | Law block/family schema closure, statutory parameter declaration checks, and lookup validation          |
-| `dated/+verify.tla.ts`          | Permutation-invariant dated folding, patch round-trips, earliest touched date, and fact write planning  |
-| `deduction_cap/+verify.tla.ts`  | Statutory monthly deduction cap, exempt codes, raised-share overrides, and `firstBreach` enforcement    |
-| `foundation/+verify.tla.ts`     | Calendar arithmetic, decimal JSON normalization, `calculated` guards, and record reference unwrapping   |
-| `hr_access/+verify.tla.ts`      | Operator/HR authority hierarchy across member and non-member actors, catalog grants, and face alignment |
-| `law_fold/+verify.tla.ts`       | Dated law folding across patches, key-level lookup overrides, and removal semantics                     |
-| `payroll_export/+verify.tla.ts` | Fixed-width bank export overflow refusal (no silent truncation) and biometric avatar privacy gating     |
+| Spec in `src/service/`                                  | Proves                                                                                                  |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `contract_categories/+verify.tla.ts`                    | Which list a category field of the terms takes its values from: the law's `lookup`, then its rule       |
+| `contracts/+verify.tla.ts`                              | The constants a law's formulas read (`settingsConstants`): its `constants` over its tables, and its cap |
+| `dated/+verify.tla.ts`                                  | Permutation-invariant dated folding, patch round-trips, earliest touched date, and fact write planning  |
+| `deduction_cap/+verify.tla.ts`                          | Statutory monthly deduction cap, exempt codes, raised-share overrides, and `firstBreach` enforcement    |
+| `face_enrollment/+verify.tla.ts`, `+flow.verify.tla.ts` | The face capture ring, vector arithmetic and alignment, and an enrolment flow that only moves forward   |
+| `foundation/+verify.tla.ts`                             | Calendar arithmetic, decimal JSON normalization, and record reference unwrapping                        |
+| `hr_access/+verify.tla.ts`                              | Operator/HR authority hierarchy across member and non-member actors, and catalog grants                 |
+| `law_fold/+verify.tla.ts`                               | Dated law folding across patches, unconfirmed findings left out, key-level lookups, and save planning   |
+| `payroll_export/+verify.tla.ts`                         | Fixed-width bank export overflow refusal (no silent truncation) and biometric avatar privacy gating     |
+| `policy_grants/+verify.tla.ts`                          | Who decides a request, company scopes that fail closed, and roster days of a closed month               |
+| `workbook_rows/+verify.tla.ts`                          | A code a sheet names, however it is typed                                                               |
+
+No spec covers the payroll engine (`payroll_run/service/`) or the leave arithmetic (`employee_balance/service/`): those live with their models, outside `src/service/`. [`0007-proof.lean`](0007-proof.lean) proves the method, on the condition that they keep the right-hand column of section 5 true.
 
 ## 15. States with no automatic way back
 

@@ -23,6 +23,7 @@
 		Show,
 		Spinner,
 		Table,
+		Tooltip,
 		confirm_action,
 		notify_outcome,
 		use_act
@@ -408,9 +409,20 @@
 {/snippet}
 
 {#snippet header()}
-	<span class="truncate text-meta" role="status">
+	<span class="min-w-0 truncate text-meta" role="status">
 		{#if calendar?.status === 'failed'}
-			<span class="text-destructive" title={calendar.message}>{calendar.message}</span>
+			<Tooltip text={calendar.message} side="bottom" align="end">
+				{#snippet trigger({ props })}
+					<button
+						{...props}
+						type="button"
+						class="hit-expand inline-flex max-w-full cursor-pointer items-center gap-1 text-left text-destructive underline decoration-dotted underline-offset-2 active:opacity-75"
+					>
+						<Icon name="lucide:alert-circle" class="size-3.5 shrink-0" />
+						<span class="truncate">{calendar.message}</span>
+					</button>
+				{/snippet}
+			</Tooltip>
 		{:else if calendar?.status === 'pending'}
 			{t('meetings.calendar_saving')}
 		{:else}
@@ -583,7 +595,7 @@
 								<FieldControl id={`${uid}-sp-${sp.id}`} label={speakerLabel} dense>
 									<Combobox
 										id={`${uid}-sp-${sp.id}`}
-										variant="ghost"
+										variant={salesCtx !== null ? 'default' : 'ghost'}
 										clearable
 										placeholder={sp.name ?? t('meetings.pick_speaker')}
 										value={sp.contact?.id ?? null}

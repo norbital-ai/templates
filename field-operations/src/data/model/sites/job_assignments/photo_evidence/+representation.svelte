@@ -3,6 +3,7 @@
 	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
+		Button,
 		enum_text,
 		Field,
 		Form,
@@ -34,7 +35,7 @@
 		controllerView !== null && controllerView.mode !== 'create' ? controllerView.record : null
 	);
 
-	let opened = $state<{ name: string; url: string } | null>(null);
+	let opened = $state<{ name: string; url: string; original_url?: string } | null>(null);
 
 	const matchedIds = $derived<readonly Id<'photo_evidence'>[]>(
 		controllerRecord === null ? [] : (controllerRecord.matched_evidence_ids ?? [])
@@ -118,12 +119,13 @@
 							<Stack gap="sm">
 								<button
 									type="button"
-									class="w-full text-left"
+									class="w-full rounded-md text-left transition-transform active:scale-[0.99]"
 									aria-label={t('component.open_photo', { name: r.photo.name })}
 									onclick={() =>
 										(opened = {
 											name: r.photo.name,
-											url: ctx.file_url(r.photo)
+											url: ctx.file_url(r.photo, { preview: 1024 }),
+											original_url: ctx.file_url(r.photo)
 										})}
 								>
 									<Frame ratio="landscape" class="rounded-md border border-border bg-card">
@@ -169,11 +171,20 @@
 																</span>
 															{:else if inspection === 'failed'}
 																<Popover.Root>
-																	<Popover.Trigger
-																		aria-label={t('models.photo_evidence.fields.inspection.failed')}
-																		class="text-destructive"
-																	>
-																		<Icon name="lucide:info" class="size-4" />
+																	<Popover.Trigger>
+																		{#snippet child({ props })}
+																			<Button
+																				{...props}
+																				variant="ghost"
+																				size="icon"
+																				class="text-destructive"
+																				aria-label={t(
+																					'models.photo_evidence.fields.inspection.failed'
+																				)}
+																			>
+																				<Icon name="lucide:info" class="size-4" />
+																			</Button>
+																		{/snippet}
 																	</Popover.Trigger>
 																	<Popover.Content max_width={384} class="text-sm wrap-anywhere">
 																		{cr.inspection_failure_reason ?? t('component.not_recorded')}
@@ -246,14 +257,14 @@
 														{t('component.photo_matched_duplicates')}
 													</p>
 													{#each matchedRows as match (match.id)}
-														<Surface tone="subtle" padding="xs" radius="control">
+														<Surface tone="subtle" padding="xs" radius="control" interactive>
 															<Inline
 																as="button"
 																type="button"
 																gap="sm"
 																align="center"
 																justify="between"
-																class="w-full text-left"
+																class="w-full rounded-control text-left active:bg-accent"
 																onclick={() => controllerCtx.open('photo_evidence', match.id)}
 															>
 																<Inline gap="sm" align="center" class="min-w-0">
@@ -326,6 +337,6 @@
 
 {#if opened !== null}
 	{#await import('../../../../../lib/photo-dialog.svelte') then { default: PhotoDialog }}
-		<PhotoDialog bind:photo={opened} />
+		<PhotoDialog {ctx} bind:photo={opened} />
 	{/await}
 {/if}

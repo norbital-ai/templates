@@ -18,6 +18,7 @@ Upload an IFC model and every element is counted, repeated elements are grouped 
 
 - When a quantity surveyor corrects how an item is priced, later takeoffs and projects remember it.
 - Items your rate card does not cover come back as proposed new rates, and they price nothing until your commercial team approves them, one by one or several at once, in the project's **BIM** tab.
+- A new model is classified and checked as soon as it is uploaded. Your commercial team prices it with **Re-run classification** in the **BIM** tab.
 - Uploading a revised model voids the old estimate until the new model is priced.
 
 ### Contracts and cashflow stay current

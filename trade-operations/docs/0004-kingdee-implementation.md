@@ -37,7 +37,7 @@ name and certificate.
 | Direction           | Supported behavior                                                                                                                                                                                                                             |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Kingdee → workspace | Masters, orders, deliveries (unaudited ones as `draft`), invoices, payments, stock, receivables, payables, credit and sales facts.                                                                                                             |
-| Workspace → Kingdee | Linked SOs and POs, their line notes, audit, void and close; opted in, credit limits and the DO an approved credit release lets through.                                                                                                       |
+| Workspace → Kingdee | Linked SOs and POs, written audited, their changes and line notes, void and close; opted in, credit limits and the DOs an approved credit release lets through.                                                                                |
 | Ownership           | [The order lifecycle](0005-kingdee-order-lifecycle.md) says who owns each part of a linked order. A delivery (`ICStockBill`) is written only when an approved credit release audits it. Workspace profile fields survive a master's next read. |
 
 ## Credentials and repeat deployment
@@ -55,8 +55,8 @@ Fuselage seals credentials on the host. A ledger that only reads uses a login wi
 on the mapped tables; its inability to write is a load-bearing control, not a convenience. One that writes adds only
 the object and column grants its enabled operations need, never `db_datawriter` or `db_owner`.
 Creating an order inserts the SO or PO and its lines and updates the allocator (`ICMaxNum`). A change needs SELECT,
-INSERT, UPDATE and DELETE on the order's lines and UPDATE on its header; an SO amendment also needs SELECT and INSERT
-on the change log (`ICOrderAlter`).
+INSERT, UPDATE and DELETE on the order's lines and UPDATE on its header; an amendment of an audited SO or PO also needs
+SELECT and INSERT on the change log (`ICOrderAlter`).
 
 Each instance has its own credentials, configuration, model scope, bookmark and outbox. A new
 counterpart uses the same template deployment and another configured instance and SQL endpoint.
@@ -111,7 +111,7 @@ salesperson's `kingdee_employee_id` and `kingdee_department_id` in `user_profile
 write toggles:
 
 - Manager approval in Norbital does not write to Kingdee. The subsequent explicit link writes a new SO or PO already audited. The connection checks the configured `approverId` (or the biller) against `dbo.t_User`. Purchasing requires matching verified purchase and write accounts.
-- `directWriteCreditLimit` (bool, default `false`): an approved credit release audits the DO, and raises the limit by what is needed where that was agreed, in one transaction ([credit](0002-integration.md#limits-written-to-kingdee-and-the-do-audited)). The connection test checks every grant it takes.
+- `directWriteCreditLimit` (bool, default `false`): an approved credit release audits each of its DOs, and raises the limit by what is needed where that was agreed, in one transaction a DO ([credit](0002-integration.md#limits-written-to-kingdee-and-the-do-audited)). The connection test checks every grant it takes.
 
 An order's payment terms name a `settlements` row and the writer
 sends its code. IDs and business rules must be
@@ -130,7 +130,7 @@ through a view. `FNumber` is a display number; stable master identities use `FIt
 Contacts follow the same markers on `t_Item`, `t_Organization` and `t_Supplier`, and packaging those on `t_Item`. The one
 contact on a customer or supplier master (`FContact` → name, `FMobilePhone`, else `FPhone` → phone, `FEmail` → email) is
 its party's primary contact; a blank `FContact` removes it. Settlement methods mirror `t_Settle`
-(`FItemID` → `external_code`, `FNumber` → `code`, `FName` → `name`, `FDeleted` → inactive): one request first
+(`FItemID` → `external_code`, `FNumber` → `code`, `FName` → `name`, `FDeleted` → inactive), without Kingdee's `*` row (`FItemID` 0): one request first
 fingerprints the table, and the feed lists it whole only when that moved. A Kingdee order whose
 settlement code is not mirrored yet waits for it.
 
@@ -171,6 +171,44 @@ only open orders (`FCancellation=0 AND FClosed=0 AND FStatus<>3`), beside the ow
 `[0x0, upper)` window scan (`skipInitialScan`), seeding its bookmark at `MIN_ACTIVE_ROWVERSION()` and reading only owned
 local orders. Lines are fetched by captured `FInterID`. An amended SO or PO archives the version it replaces
 (`FChangeMark=1`) under the same bill number.
+
+### How Kingdee keeps bills and money
+
+An order is an agreement. Goods move on a stock document made from it, a bill follows the goods, and money is matched to
+the bill. Only the bill and the money are in the receivables and payables (`t_RP_Contact`).
+
+```text
+  SALES      SEOrder (81) --> ICStockBill (21, delivery) --> ICSale (80 VAT, 86 ordinary) --------+
+                                                                                                   v
+                                                                          t_RP_Contact: one row a bill or a payment
+                                                                          FRemainAmount = what is still unpaid
+                                                                                                   ^
+  PURCHASE   POOrder (71) --> ICStockBill (1, receipt) ----> ICPurchase (75 VAT, 76 ordinary) -----+
+                                     \--> ICExpenses (duty, import VAT, freight) -------------------+
+                                                                                                   |
+  MONEY      t_RP_NewReceiveBill (receipt, payment, advance, refund) -----------------------------+
+
+  A match    t_RP_NewCheckInfo, with its two sides in t_rp_CheckEntry: a bill with money, or a bill with a credit note
+```
+
+| What it is                     | How Kingdee keeps it                                                                                                                                                                               |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A bill paid at once or ahead   | An ordinary bill whose row is matched in full to an advance or to a receipt of the day: nothing is left on it                                                                                      |
+| A credit note (红字发票)       | The same tables, with `FROB` −1 and negative quantities and amounts. Its lines name the bill they take back, or a return, or nothing when it was typed in. Its `t_RP_Contact` amount is below zero |
+| An extra charge (a debit note) | No table of that name. A supplier's duty, import VAT or freight is an expense bill (`ICExpenses`), a payable of type 2, shared out over the receipts it belongs to by `ICHookRelations`            |
+| A refund of money              | A `t_RP_NewReceiveBill` of its own (`FClassTypeID` 1000015 from a customer's side), not a credit note                                                                                              |
+| When a bill falls due          | The bill's plan: `t_RP_Plan_Ar` or `t_RP_Plan_Ap`                                                                                                                                                  |
+| Goods received and not billed  | One balance in the general ledger (2202.03) for the whole account set, with no order and no due date                                                                                               |
+
+Two habits of its tables decide how they are read. A purchase bill line leaves `FAllAmount` at 0, so its total is net plus
+tax. And `t_rp_CheckEntry` holds each match twice, once from each side.
+
+**What payables aging shows, stage by stage.** An order placed is a commitment and is not in it. An advance paid to a
+supplier stands as money in hand, not as a bill. Goods received before the bill are in the one figure **Not yet
+invoiced**. The bill enters the buckets by its plan's due date, and leaves once it is matched in full. Kingdee keeps no
+payment date on a purchase order line, so **Include unaudited / unlinked POs** in Payables aging works one out for what is ordered
+and not yet billed: its delivery date plus the supplier's payment terms (`buildUnbilledOrderEntries` in
+`src/service/accounts/+service.ts`). Nothing of it is stored, and it is off at first, so the figures match Kingdee's books.
 
 ### Documents, payments, balances and trade lines
 
@@ -227,7 +265,7 @@ that day (`src/service/accounts/+service.ts`). Each credit note is taken off the
 Kingdee's recorded offsets; the invoice it reverses (unless that was a month-end estimate); the one standalone VAT
 invoice of the same amount within 45 days, else several that add up exactly; the reversed invoice as a fallback; the
 same order. What is left of the credits, with receipts no invoice names, pays the oldest due first, invoices with no due
-date last. Each invoice keeps which of them it was paid with, the oldest first. **Receipts and credits not taken off** shows each invoice as
+date last. Each invoice keeps which of them it was paid with, the oldest first. **Receipts and credits: Not taken off** shows each invoice as
 billed. Both show what the party owes in all, which is the same either way.
 
 **Trade lines** (`trade-lines.ts`, `trade_lines`) are every audited delivery, receipt and invoice line of the account
@@ -257,15 +295,15 @@ What they read from Kingdee:
   the date written on a document (`FDate`), not by the day it was audited (`FCheckDate`), and a document audited today
   may be dated weeks back, or days ahead. So whenever a stock document or the stock moved, and on a new day, the read works every day of the stock month Kingdee has
   open (`t_SystemProfile`: `IC`, `CurrentYear` and `CurrentPeriod`), never fewer than the last 92, and those around a document dated ahead, out anew: the stock now, less
-  every audited document dated after the day. A day before that is final, because Kingdee takes no document dated in a closed month. A region holding goods has a row on
+  every audited document dated after the day. A day before that is final, because Kingdee takes no document dated in a closed month. A warehouse holding goods has a row on
   the day each month opens, so a day is read from its own month alone. Only the days that come out different are written, and an unchanged
   answer is not even sent (its fingerprint is compared in Kingdee's database). Stock and documents are read as one
   moment: if a row version moved meanwhile, the read is made again. A document type whose direction has not been
   verified stops it. A page shows a day once a read made after its end has completed (`knownThrough`).
 
 An order line's warehouse comes from its Trade Operations order (KIS order lines name none). The figures are blank
-before the first stock read and where units disagree. **Stock as of** is highlighted once the last read is older than
-**Kingdee stock counts as out of date after** (Trade configuration → Reminders, default 30 minutes); from then nothing more is
+before the first stock read and where units disagree. The time of the last stock read is highlighted once it is older than
+**Kingdee stock counts as out of date after** (Config → Reminders, default 30 minutes); from then nothing more is
 reserved until the next read. The feeds publish on their own schedules and can differ for a few minutes while Kingdee
 posts a shipment and the next reads catch up.
 
@@ -273,13 +311,12 @@ posts a shipment and the next reads catch up.
 
 `stockLotCostAccount` opts one verified ledger per account set into a read of audited, non-cancelled
 purchase receipts. The query groups `ICStockBillEntry` type 1 receipts by item and batch and limits
-the payload to lots that have positive on-hand rows. Each costed batch needs a positive received
-quantity and amount, a valid business date and one purchase unit price across its receipts. A red
-receipt or mixed purchase prices leave that batch unpriced. The first purchase receipt supplies the
-batch date. The source sends the complete bounded result only when its fingerprint changes.
+the payload to lots that have positive on-hand rows. A lot's cost is what was paid for it over what came,
+across all of its receipts. A lot with a receipt Kingdee has not priced yet has no cost. The first purchase
+receipt supplies the lot's date. The source sends the complete bounded result only when its fingerprint changes.
 
 A proposed pricing floor is compared with the weighted average cost of the stock that remains
-(`averageLotCost`): each lot's own cost, or its purchase price where Kingdee gives none. A lot without either, an
+(`averageLotCost`). A lot without a cost, an
 incompatible unit or another currency withholds the average. Configuration, Finance and Commercial Managers can read
 the purchase basis. The comparison is advisory: it changes no stock, approval or document, and an outbound booked
 amount can differ from the receipt price.
@@ -348,8 +385,8 @@ verified connection is active. Inbound SQL reads retry on their usual schedule a
 failure. Restoring the network is sufficient for these failures. The order SQL puts a code in front of the text of a
 refusal the writer has to tell apart: `[locked]` where Kingdee holds the order in a state that takes no such change,
 `[diverged]` where the order it holds is not the one sent. The person reads the text alone. A refused SQL write names its
-reason on the record, and Kingdee's terms [come back](0005-kingdee-order-lifecycle.md#when-kingdee-refuses). Use **Replay dead letters** in Settings →
-Integrations → Kingdee → Sync after fixing a source prerequisite, or **Retire write** for a write
+reason on the record, and Kingdee's terms [come back](0005-kingdee-order-lifecycle.md#when-kingdee-refuses). Use **Try again** in Settings → Connections →
+Integrations → Kingdee → Activity after fixing a source prerequisite, or **Stop trying** for a write
 that should not run. Retiring retains its original payload, error, operator and retirement time,
 marks it skipped and releases later writes. It neither cancels an in-flight SQL request nor undoes
 an accepted remote write.

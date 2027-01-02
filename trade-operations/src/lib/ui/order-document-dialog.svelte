@@ -2,7 +2,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { type Id } from '@norbital-ai/fuselage';
 	import { Alert, Badge, Button, Checkbox, Dialog, Icon, Label, PdfPreview } from '@norbital-ai/ui';
-	import { Inline, Stack, Surface } from '@norbital-ai/ui/layout';
+	import { Cluster, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { Effect } from 'effect';
 	import {
 		DocumentUnavailable,
@@ -229,15 +229,15 @@
 >
 	<Dialog.Content class={isBatch ? 'max-w-2xl' : 'max-w-4xl'}>
 		<Dialog.Title>
-			<Inline align="center" gap="sm">
+			<Cluster align="center" gap="sm">
 				{#if inspectOrder !== null && orders.length > 1}
 					<Button variant="ghost" onclick={() => (inspectOrder = null)}>
 						<Icon name="lucide:arrow-left" class="size-3.5" />
 						{ctx.t('component.back_to_batch')}
 					</Button>
 				{/if}
-				<span>{dialogTitle}</span>
-			</Inline>
+				<span class="min-w-0 break-words">{dialogTitle}</span>
+			</Cluster>
 		</Dialog.Title>
 		{#if isBatch}
 			<Stack gap="md">
@@ -264,28 +264,32 @@
 					<Surface tone="card" padding="none" radius="control" class="max-h-80 overflow-y-auto">
 						<ul class="divide-y divide-border text-sm">
 							{#each batchLoad.items as item (item.id)}
-								<li class="flex items-center justify-between gap-3 px-3 py-2">
-									<div class="min-w-0">
-										<div class="font-medium tabular-nums">{item.number}</div>
-										{#if item.party}
-											<div class="truncate text-xs text-muted-foreground">{item.party}</div>
-										{/if}
-									</div>
-									<Inline align="center" gap="xs" class="shrink-0">
-										{#if item.ready}
-											<Badge variant="success">{ctx.t('component.batch_doc_ready')}</Badge>
-											<Button
-												variant="ghost"
-												disabled={downloadState.kind === 'generating'}
-												onclick={() => (inspectOrder = item.id)}
-											>
-												<Icon name="lucide:eye" class="size-3.5" />
-												{ctx.t('component.preview_single')}
-											</Button>
-										{:else}
-											<Badge variant="warning">{item.reason}</Badge>
-										{/if}
-									</Inline>
+								<li class="px-3 py-2">
+									<Cluster align="center" justify="between" gap="sm">
+										<div class="min-w-0 flex-1">
+											<div class="font-medium tabular-nums">{item.number}</div>
+											{#if item.party}
+												<div class="truncate text-xs text-muted-foreground">{item.party}</div>
+											{/if}
+										</div>
+										<Cluster align="center" gap="xs" class="min-w-0">
+											{#if item.ready}
+												<Badge variant="success">{ctx.t('component.batch_doc_ready')}</Badge>
+												<Button
+													variant="ghost"
+													disabled={downloadState.kind === 'generating'}
+													onclick={() => (inspectOrder = item.id)}
+												>
+													<Icon name="lucide:eye" class="size-3.5" />
+													{ctx.t('component.preview_single')}
+												</Button>
+											{:else}
+												<Badge variant="warning" class="whitespace-normal text-start">
+													{item.reason}
+												</Badge>
+											{/if}
+										</Cluster>
+									</Cluster>
 								</li>
 							{/each}
 						</ul>

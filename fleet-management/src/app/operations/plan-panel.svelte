@@ -5,7 +5,9 @@
 		Button,
 		Editor,
 		FieldControl,
+		format,
 		Icon,
+		Popover,
 		Sheet,
 		Spinner,
 		SteadyLabel,
@@ -284,43 +286,95 @@
 	{/if}
 {/snippet}
 
-<Stack size="fill" gap="sm">
-	<Cluster align="end" gap="sm" {@attach ctx.ui.landmarks?.anchor('plan')}>
-		<FieldControl
-			id={`${uid}-departure`}
-			label={t('models.routes.fields.planned_departure')}
-			help={t('board.departure_help')}
-		>
-			<Editor
-				{ctx}
-				id={`${uid}-departure`}
-				name="departure"
-				kind={{ kind: 'instant' }}
-				value={departure}
-				on_change={(next) => (departure = typeof next === 'string' ? Instant.unsafe(next) : null)}
-			/>
-		</FieldControl>
-		<Button
-			variant="brand"
-			class="tabular-nums"
-			disabled={queued === 0 || planning.pending}
-			onclick={() => plan(false)}
-		>
-			{#if planning.pending}
-				<Spinner class="size-4 shrink-0" />
-			{:else}
-				<Icon name="lucide:wand-sparkles" class="size-4 shrink-0" />
+{#snippet pasteFooter()}
+	<Cluster align="center" justify="between" gap="sm" class="w-full">
+		<span class="min-w-0 text-meta tabular-nums" role="status">
+			{#if paste.status === 'locating'}
+				{t('board.paste_locating', { done: paste.done, total: paste.total })}
+			{:else if paste.status === 'unplaced'}
+				{t(paste.count === 1 ? 'board.paste_unplaced_one' : 'board.paste_unplaced', {
+					count: paste.count
+				})}
 			{/if}
-			<SteadyLabel
-				text={t('board.plan_queue', { count: queued })}
-				other={t('board.plan_queue', { count: Math.max(queued, 99) })}
-			/>
+		</span>
+		<Button
+			class="tabular-nums"
+			disabled={lines.length === 0 || locating.phase.status === 'running' || adding.pending}
+			onclick={() => submitPasted(lines)}
+		>
+			{t(lines.length === 1 ? 'board.paste_add_one' : 'board.paste_add', { count: lines.length })}
 		</Button>
-		{#if replannable}
-			<Button variant="outline" disabled={planning.pending} onclick={() => plan(true)}>
-				{t('board.replan')}
+	</Cluster>
+{/snippet}
+
+<Stack size="fill" gap="sm">
+	<Cluster align="center" justify="between" gap="xs" {@attach ctx.ui.landmarks?.anchor('plan')}>
+		<Popover.Root>
+			<Popover.Trigger>
+				{#snippet child({ props })}
+					<Button {...props} variant="outline" class="max-w-full">
+						<Icon name="lucide:clock" class="size-3.5 shrink-0" />
+						<span class="truncate">
+							{departure === null
+								? t('board.depart_now')
+								: format({ kind: 'instant' }, departure, {
+										locale: ctx.locale,
+										zone: ctx.tz
+									}) || String(departure)}
+						</span>
+					</Button>
+				{/snippet}
+			</Popover.Trigger>
+			<Popover.Content align="start" max_width={340}>
+				<Stack gap="sm">
+					<FieldControl
+						id={`${uid}-departure`}
+						label={t('models.routes.fields.planned_departure')}
+						help={t('board.departure_help')}
+					>
+						<Editor
+							{ctx}
+							id={`${uid}-departure`}
+							name="departure"
+							kind={{ kind: 'instant' }}
+							value={departure}
+							on_change={(next) =>
+								(departure = typeof next === 'string' ? Instant.unsafe(next) : null)}
+						/>
+					</FieldControl>
+					{#if departure !== null}
+						<Cluster justify="end">
+							<Button variant="ghost" onclick={() => (departure = null)}>
+								{t('board.departure_clear')}
+							</Button>
+						</Cluster>
+					{/if}
+				</Stack>
+			</Popover.Content>
+		</Popover.Root>
+		<Cluster align="center" gap="xs">
+			<Button
+				variant="brand"
+				class="tabular-nums"
+				disabled={queued === 0 || planning.pending}
+				onclick={() => plan(false)}
+			>
+				{#if planning.pending}
+					<Spinner class="size-4 shrink-0" />
+				{:else}
+					<Icon name="lucide:wand-sparkles" class="size-4 shrink-0" />
+				{/if}
+				<SteadyLabel
+					text={t('board.plan_queue', { count: queued })}
+					other={t('board.plan_queue', { count: Math.max(queued, 99) })}
+				/>
 			</Button>
-		{/if}
+			{#if replannable}
+				<Button variant="outline" disabled={planning.pending} onclick={() => plan(true)}>
+					{t('board.replan')}
+				</Button>
+			{/if}
+		</Cluster>
 	</Cluster>
 	<Tabs
 		bind:value={tab}
@@ -344,35 +398,22 @@
 	/>
 </Stack>
 
-<Sheet open={pasting} on_open_change={(open) => !open && closePaste()} title={t('board.paste')}>
+<Sheet
+	open={pasting}
+	on_open_change={(open) => !open && closePaste()}
+	title={t('board.paste')}
+	footer={pasteFooter}
+>
 	<Stack gap="md">
 		<FieldControl id={`${uid}-paste`} label={t('board.paste_label')} help={t('board.paste_help')}>
 			<Textarea
 				id={`${uid}-paste`}
-				rows={12}
+				rows={6}
 				placeholder={t('board.paste_example')}
 				value={text}
 				disabled={locating.phase.status === 'running' || adding.pending}
 				oninput={(event) => (text = event.currentTarget.value)}
 			/>
 		</FieldControl>
-		<Cluster align="center" justify="between" gap="sm">
-			<span class="text-meta tabular-nums" role="status">
-				{#if paste.status === 'locating'}
-					{t('board.paste_locating', { done: paste.done, total: paste.total })}
-				{:else if paste.status === 'unplaced'}
-					{t(paste.count === 1 ? 'board.paste_unplaced_one' : 'board.paste_unplaced', {
-						count: paste.count
-					})}
-				{/if}
-			</span>
-			<Button
-				class="tabular-nums"
-				disabled={lines.length === 0 || locating.phase.status === 'running' || adding.pending}
-				onclick={() => submitPasted(lines)}
-			>
-				{t(lines.length === 1 ? 'board.paste_add_one' : 'board.paste_add', { count: lines.length })}
-			</Button>
-		</Cluster>
 	</Stack>
 </Sheet>

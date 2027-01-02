@@ -23,18 +23,26 @@
 		{#each files as file (file.id)}
 			{@const url = ctx.file_url(file)}
 			{#if file.mime.startsWith('image/')}
-				<a href={url} target="_blank" rel="noopener" title={file.name} class="block">
-					<Frame ratio="landscape" class="rounded-control bg-muted/40">
-						<Image
-							src={ctx.file_url(file, { preview: 1024 })}
-							alt={file.name}
-							class="size-full"
-							image_class="size-full object-contain"
-						/>
-					</Frame>
-				</a>
+				<Stack gap="xs">
+					<a
+						href={url}
+						target="_blank"
+						rel="noopener"
+						class="block rounded-control transition-transform active:scale-[0.99]"
+					>
+						<Frame ratio="landscape" class="rounded-control bg-muted/40">
+							<Image
+								src={ctx.file_url(file, { preview: 1024 })}
+								alt={file.name}
+								class="size-full"
+								image_class="size-full object-contain"
+							/>
+						</Frame>
+					</a>
+					<p class="truncate text-meta">{file.name}</p>
+				</Stack>
 			{:else if file.mime === 'application/pdf'}
-				<PdfPreview {url} title={file.name} filename={file.name} />
+				<PdfPreview {url} title={file.name} filename={file.name} height="min(36rem, 65dvh)" />
 			{:else}
 				<Button variant="outline" href={url} target="_blank" rel="noopener">{file.name}</Button>
 			{/if}

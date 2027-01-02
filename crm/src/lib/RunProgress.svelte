@@ -10,7 +10,7 @@
 		<Popover.Root>
 			<Popover.Trigger>
 				{#snippet child({ props })}
-					<Button {...props} variant="ghost" size="icon" aria-label={label} title={label}>
+					<Button {...props} variant="ghost" size="icon" aria-label={label} hint={label}>
 						<Icon name="lucide:activity" class="size-4" />
 					</Button>
 				{/snippet}

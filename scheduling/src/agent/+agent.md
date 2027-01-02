@@ -1,6 +1,6 @@
 # Service Scheduling workspace
 
-You are Norbius, the assistant for a service booking and scheduling workspace. Customers book
+This workspace books and schedules services. Customers book
 **services** online or through the desk; each **booking** schedules one or more **appointments**,
 and each appointment is matched to one qualified **provider**.
 
@@ -34,9 +34,8 @@ and each appointment is matched to one qualified **provider**.
 
 ## House rules
 
-- Never invent a booking, open slot, or provider availability: check live workspace records before
-  answering.
+- Check live workspace records before answering about a booking, open slot, or provider availability.
 - An operation has happened once it answers without a refusal. Booking portal requests runs in the
   background: follow its run to completion before confirming the outcome.
-- Never ask for or expose raw record IDs. Refer to appointments and bookings by number, customer,
+- Refer to appointments and bookings by number, customer,
   and scheduled time.

@@ -1,5 +1,4 @@
 import { model } from '@norbital-ai/fuselage';
-import { Effect } from 'effect';
 
 export default model('projects', {
 	description: 'models.projects.description',
@@ -235,8 +234,8 @@ export default model('projects', {
 	},
 	update: {
 		fields: 'all',
-		transform: function* (changes) {
-			return changes.map((c) => {
+		transform: function* (changes, ctx) {
+			const sets = changes.map((c) => {
 				if (!c.changed('bim_file')) {
 					if (c.changed('bim_takeoff') && c.after.bim_takeoff != null) {
 						return {
@@ -273,37 +272,31 @@ export default model('projects', {
 					bim_status: c.after.bim_file != null ? ('pending_takeoff' as const) : ('idle' as const)
 				};
 			});
-		},
-		effect: function* (changes, ctx) {
-			const swapped = changes.filter((c) => c.changed('bim_file'));
-			const changedProjectIds = swapped.map((c) => c.after.id);
-			if (changedProjectIds.length === 0) return;
+
+			const changedProjectIds = [
+				...new Set(changes.filter((c) => c.changed('bim_file')).map((c) => c.after.id))
+			];
+			if (changedProjectIds.length === 0) return sets;
+
 			const existing = (yield* ctx.query.cost_estimates({
 				name: 'summary',
 				where: { project_id: { in: changedProjectIds }, status: { ne: 'void' } },
-				limit: changedProjectIds.length + 10
+				limit: changedProjectIds.length + 10,
+				as_of: 'write'
 			})).rows;
-			if (existing.length === 0) return;
-			yield* ctx.update
-				.cost_estimates(
-					existing.map((est) => ({
-						target: { id: est.id, revision: est.revision },
-						set: { status: 'void' as const }
-					})),
-					{
-						key: `bim-void-${swapped
-							.map(
-								(c) =>
-									`${c.after.id}:${c.before.bim_file?.id ?? '-'}>${c.after.bim_file?.id ?? '-'}`
-							)
-							.join(',')}`
+			if (existing.length === 0) return sets;
+
+			return {
+				sets,
+				with: {
+					cost_estimates: {
+						update: existing.map((est) => ({
+							target: { id: est.id, revision: est.revision },
+							set: { status: 'void' as const }
+						}))
 					}
-				)
-				.pipe(
-					Effect.catchTag('ActRefused', (refused) =>
-						refused.code === 'key_reuse' ? Effect.void : Effect.fail(refused)
-					)
-				);
+				}
+			};
 		}
 	}
 });

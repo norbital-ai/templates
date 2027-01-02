@@ -24,7 +24,7 @@
 	// The server refuses the last; the others are the reader's to judge.
 	import type { ModelPageContext } from '@norbital-ai/fuselage/page';
 	import { Button, format, Icon, Popover } from '@norbital-ai/ui';
-	import { Inline, Stack } from '@norbital-ai/ui/layout';
+	import { Cluster, Stack } from '@norbital-ai/ui/layout';
 	import { releaseStatus } from '../../../service/credit_release/+service.js';
 	import type { OrderImpact } from '../../../lib/order-impact.svelte.js';
 	import { sellingLimit, type SellingNow } from '../../../lib/selling-limit.svelte.js';
@@ -120,28 +120,33 @@
 {#if problems.length > 0}
 	<Popover.Root>
 		<Popover.Trigger
-			class="inline-flex h-8 items-center gap-1 rounded-sm px-1.5 text-sm font-medium tabular-nums text-destructive hover:bg-accent pointer-coarse:h-9"
-			title={label}
+			class="inline-flex h-8 items-center gap-1 rounded-sm px-1.5 text-sm font-medium tabular-nums text-destructive transition-colors hover:bg-accent active:bg-accent pointer-coarse:h-9"
 			aria-label={label}
 		>
 			<Icon name="lucide:circle-alert" class="size-4 shrink-0" />
 			{problems.length}
 			<Icon name="lucide:chevron-down" class="size-4 shrink-0" />
 		</Popover.Trigger>
-		<Popover.Content align="end" max_width={420} class="wrap-anywhere">
+		<Popover.Content
+			align="end"
+			max_width={360}
+			collision_padding={8}
+			class="max-w-full wrap-anywhere"
+		>
 			<Stack gap="sm">
 				{#each problems as { key, text, release } (key)}
-					<Inline align="center" justify="between" gap="sm">
-						<p class="text-sm text-destructive">{text}</p>
+					<Cluster align="center" justify="between" gap="xs">
+						<p class="min-w-0 flex-1 text-sm text-destructive">{text}</p>
 						{#if release && releaseOpenCtx !== null}
 							<Button
 								variant="outline"
+								class="shrink-0"
 								onclick={() => releaseOpenCtx.open('credit_releases', release)}
 							>
 								{ctx.t('component.order_credit_open_release')}
 							</Button>
 						{/if}
-					</Inline>
+					</Cluster>
 				{/each}
 			</Stack>
 		</Popover.Content>

@@ -48,6 +48,7 @@ export default messages({
 	'potential_projects.discard': 'Discard',
 	'messages.file': 'File to job',
 	'models.companies.fields.job_count': 'Jobs',
+	'models.companies.fields.cohort_memberships': 'Cohort memberships',
 	'models.companies.fields.uen': 'UEN',
 	'models.companies.fields.progress': 'Progress',
 	'models.companies.fields.stage.lead': 'Lead',
@@ -272,6 +273,7 @@ export default messages({
 	'jobs.origin.generated': 'Extracted',
 	'jobs.sources': 'Sources',
 	'google_doc.open': 'Open in Google Docs',
+	'google_doc.preview_inline': 'Preview here',
 	'google_doc.frame': 'Google Doc of {name}',
 	'documents.new': 'New document',
 	'documents.edit': 'Edit document',
@@ -542,7 +544,7 @@ export default messages({
 		'{label} is overdue since {due_on}.\n\nIt is {days} or more days overdue, so whoever raised it is copied.\n\nMark it done in Follow-ups when it is handled.',
 	'notify.meeting_document.no_connection': 'Google Doc not updated: {subject}',
 	'notify.meeting_document.no_connection_help':
-		'The meeting’s notes are ready, but Norbius has no Google Docs connection it can use by itself, so the linked document was not changed.\n\nAn administrator can add one under Workspace → Connection → MCP: with the hq_automation policy allowed to use it, and its read and update tools set to Allow. Then choose Refresh minutes on the meeting. You are told this once.',
+		'The meeting’s notes are ready, but Norbius has no Google Docs connection it can use by itself, so the linked document was not changed.\n\nAn administrator can add one under Settings → Connections → MCP servers, with meeting_document_writer among its Allowed policies and its read and update tools set to Allow. Then choose Refresh minutes on the meeting. You are told this once.',
 
 	// Model, automation, integration, and connection descriptions
 	'models.apollo_contacts.description':

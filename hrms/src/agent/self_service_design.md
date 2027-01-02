@@ -30,11 +30,12 @@ Use native Geist Sans; reserve Geist Mono for appropriate technical data. Keep t
 ## Layout and access
 
 Open the linked profile directly, including from an annual reminder. Use the native AppShell with the
-member name and face action. Keep confirmation visible above the profile until the member confirms
-this year. Save edits before confirming. Only the signed-in member may confirm for today.
+member name and face action. Keep confirmation in the record's footer: a button until the member
+confirms this year, then the day they did. Save edits before confirming. Only the signed-in member
+may confirm for today.
 
 Use a bounded RecordShell and the native Form, Grid and Field controls for contact, identification,
-bank and document details. Keep the single form usable at narrow widths. Show an explicit loading,
+bank, tax statement and document details. Keep the single form usable at narrow widths. Show an explicit loading,
 error or unlinked state. Use a Sheet for face enrolment and disable it during suspension.
 
 The page queries only the linked profile and the person's own tax statements. Leave requests, pay information, employment terms,

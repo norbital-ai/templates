@@ -167,6 +167,8 @@ export default messages({
 	'section.completion': '完工',
 	'component.match_flags': '标记',
 	'errors.job_not_yours': '只能更新分配给您的任务，或为其提交照片。',
+	'errors.completed_amount_locked':
+		'任务处于“已完成”时不可修改收费金额。请先改回“待处理”，或联系调度员。',
 	'errors.assignment_stamped_once': '只有未审查的任务可以标记为已审查，且只标记一次。',
 	'errors.photo_already_inspected': '仅可检查尚未完成元数据或场景分析的照片。',
 	'errors.photo_inspection_state_invalid':
@@ -209,6 +211,16 @@ export default messages({
 	'app.field_ops_controller.import_left_out_row': '第 {row} 行：{title}，{site}（{date}）',
 	'app.field_ops_controller.focus_open': '打开',
 	'app.field_ops_controller.focus_show_all': '显示全部',
+	'app.field_ops_controller.focus_show_map': '在地图上查看',
+	'app.field_ops_controller.focus_show_board': '返回看板',
+	'app.field_ops_controller.viewing_date': '当前查看 {date}',
+	'app.field_ops_controller.open_findings_count': '{count} 项待处理',
+	'component.unassigned': '未指派',
+	'component.photo_zoom_in': '放大',
+	'component.photo_zoom_out': '缩小',
+	'component.photo_zoom_reset': '重置缩放',
+	'component.photo_open_original': '打开原图',
+	'component.photo_zoom_hint': '双指缩放或拖动查看细节',
 	'component.cancel': '取消',
 	'component.upload_photo_evidence': '上传照片证据',
 	'component.upload_photo_evidence_description':

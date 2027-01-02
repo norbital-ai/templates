@@ -5,6 +5,7 @@
 		Badge,
 		Field,
 		Form,
+		Icon,
 		RecordShell,
 		RunStatus,
 		Sheet,
@@ -17,7 +18,7 @@
 		type RecordSection,
 		type Value
 	} from '@norbital-ai/ui';
-	import { Grid, Stack, Surface } from '@norbital-ai/ui/layout';
+	import { Cluster, Grid, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { decodeNotes } from '../../../service/notes/+service.ts';
 	import { CONVERTIBLE } from '../../../service/products/+service.ts';
 	import {
@@ -273,12 +274,12 @@
 		<div aria-busy="true"><TableSkeleton /></div>
 	{:else}
 		<Stack gap="md">
-			<Grid minimum="compact">
+			<Grid as="dl" minimum="compact" data-metrics>
 				{#each [[t('app.line.tenor'), analysis.tenor_days == null ? '—' : t( 'app.line.days', { days: analysis.tenor_days } )], [t('app.line.interest_to_maturity'), money(analysis.interest_to_maturity)], [t('app.line.accrued_today'), money(analysis.accrued_today)], [t('app.line.latest_due'), analysis.latest_due_date == null ? '—' : format( { kind: 'date' }, analysis.latest_due_date, { locale: ctx.locale } )]] as const as [title, value] (title)}
 					<Surface tone="card" padding="md" radius="control">
 						<Stack gap="xs">
-							<p class="text-meta">{title}</p>
-							<p class="text-metric tabular-nums">{value}</p>
+							<dt class="text-meta">{title}</dt>
+							<dd class="text-metric tabular-nums">{value}</dd>
 						</Stack>
 					</Surface>
 				{/each}
@@ -463,49 +464,116 @@
 				{#snippet children(form)}
 					<Stack gap="md">
 						{#if allocationQuotes.length > 0}
-							<Stack gap="xs">
+							<Stack gap="xs" class="@container">
 								<p class="text-label">{t('app.line.cost_ranking')}</p>
-								<Table
-									ctx={writer}
-									of={allocationQuotes}
-									controlled
-									embedded
-									columns={[
-										{
-											field: 'rank',
-											label: t('app.costs.rank'),
-											kind: { kind: 'int' },
-											align: 'end'
-										},
-										{ field: 'bank', label: t('app.line.bank') },
-										{ field: 'facility_name', label: t('app.line.facility') },
-										{ field: 'ok', label: t('app.costs.eligibility'), cell: eligibilityCell },
-										{
-											field: 'all_in_pct',
-											label: t('app.costs.all_in'),
-											kind: { kind: 'decimal', scale: 2 },
-											align: 'end'
-										},
-										{
-											field: 'total',
-											label: t('app.costs.total'),
-											kind: { kind: 'money', currency: 'USD' },
-											align: 'end'
-										},
-										{
-											field: 'available',
-											label: t('app.line.available'),
-											kind: { kind: 'money', currency: 'USD' },
-											align: 'end'
-										},
-										{ field: 'notes', label: t('app.costs.notes') }
-									]}
-									on_open={(q) => form.set('facility', q.facility)}
-									row_class={(q) =>
-										q.facility === form.get('facility')
-											? 'bg-accent/40 [&>td]:bg-accent'
-											: undefined}
-								/>
+								<div class="hidden @md:block">
+									<Table
+										ctx={writer}
+										of={allocationQuotes}
+										controlled
+										embedded
+										columns={[
+											{
+												field: 'rank',
+												label: t('app.costs.rank'),
+												kind: { kind: 'int' },
+												align: 'end'
+											},
+											{ field: 'bank', label: t('app.line.bank') },
+											{ field: 'facility_name', label: t('app.line.facility') },
+											{ field: 'ok', label: t('app.costs.eligibility'), cell: eligibilityCell },
+											{
+												field: 'all_in_pct',
+												label: t('app.costs.all_in'),
+												kind: { kind: 'decimal', scale: 2 },
+												align: 'end'
+											},
+											{
+												field: 'total',
+												label: t('app.costs.total'),
+												kind: { kind: 'money', currency: 'USD' },
+												align: 'end'
+											},
+											{
+												field: 'available',
+												label: t('app.line.available'),
+												kind: { kind: 'money', currency: 'USD' },
+												align: 'end'
+											},
+											{ field: 'notes', label: t('app.costs.notes') }
+										]}
+										on_open={(q) => form.set('facility', q.facility)}
+										row_class={(q) =>
+											q.facility === form.get('facility')
+												? 'bg-accent/40 [&>td]:bg-accent'
+												: undefined}
+									/>
+								</div>
+								<div class="@md:hidden">
+									<Stack gap="xs">
+										{#each allocationQuotes as q (q.facility)}
+											{@const active = q.facility === form.get('facility')}
+											<button
+												type="button"
+												aria-pressed={active}
+												onclick={() => form.set('facility', q.facility)}
+												class={[
+													'flex min-h-14 w-full flex-col gap-1.5 rounded-md border p-3 text-left transition-colors active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+													active
+														? 'border-brand bg-accent/50'
+														: 'border-border bg-card hover:bg-accent/30'
+												].join(' ')}
+											>
+												<Cluster gap="xs" align="center" justify="between">
+													<span class="min-w-0 truncate text-sm font-medium">
+														#{q.rank} · {q.bank} · {q.facility_name}
+													</span>
+													<Cluster gap="xs" align="center">
+														<Badge variant={q.ok ? 'success' : 'warning'}>
+															{q.ok ? t('app.costs.eligible') : t('app.costs.ineligible')}
+														</Badge>
+														{#if active}
+															<Icon name="lucide:check" class="size-4 shrink-0 text-brand" />
+														{/if}
+													</Cluster>
+												</Cluster>
+												<Cluster gap="md" align="baseline" class="text-xs">
+													<span>
+														<span class="text-muted-foreground">{t('app.costs.all_in')}:</span>
+														<span class="font-medium tabular-nums">
+															{q.all_in_pct == null ? '—' : `${Number(q.all_in_pct).toFixed(2)}%`}
+														</span>
+													</span>
+													<span>
+														<span class="text-muted-foreground">{t('app.costs.total')}:</span>
+														<span class="font-medium tabular-nums">
+															{q.total == null
+																? '—'
+																: format({ kind: 'money' }, q.total, {
+																		locale: ctx.locale,
+																		currency: 'USD'
+																	})}
+														</span>
+													</span>
+													<span>
+														<span class="text-muted-foreground">{t('app.line.available')}:</span>
+														<span class="font-medium tabular-nums">
+															{q.available == null
+																? '—'
+																: format({ kind: 'money' }, q.available, {
+																		locale: ctx.locale,
+																		currency: 'USD'
+																	})}
+														</span>
+													</span>
+												</Cluster>
+												{#if q.notes}
+													<p class="text-xs text-muted-foreground">{q.notes}</p>
+												{/if}
+											</button>
+										{/each}
+									</Stack>
+								</div>
 							</Stack>
 						{/if}
 						<Grid minimum="compact" gap="md">

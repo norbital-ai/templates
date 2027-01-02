@@ -109,9 +109,9 @@
 	};
 </script>
 
-<Center measure="full" class="max-w-3xl py-6">
-	<Stack as="section" gap="lg" class="rounded-md border bg-card p-6">
-		<Inline as="header" gap="md" class="border-b pb-5">
+<Center measure="full" class="max-w-3xl py-4">
+	<Stack as="section" gap="md" class="rounded-md border bg-card p-4">
+		<Inline as="header" gap="md" class="border-b pb-4">
 			<Frame ratio="square" class="size-11 rounded-lg bg-muted">
 				<Icon name="lucide:keyboard" class="size-5" />
 			</Frame>
@@ -159,7 +159,7 @@
 		</Stack>
 
 		{#if chosen !== null}
-			<Cluster gap="md" class="border-t pt-6">
+			<Cluster gap="md" class="border-t pt-4">
 				<div class="min-w-0 grow basis-48">
 					<p class="truncate text-sm font-medium">{chosen.name}</p>
 					<p class="pt-1 font-mono text-meta">{chosen.numbers}</p>
@@ -175,7 +175,7 @@
 			</Cluster>
 		{/if}
 
-		<Inline as="footer" justify="end" class="border-t pt-5">
+		<Inline as="footer" justify="end" class="border-t pt-4">
 			<Button variant="ghost" class="h-11" onclick={ondone}>
 				<Icon name="lucide:arrow-left" class="size-4" />
 				{ctx.t('kiosk.back_to_clock')}

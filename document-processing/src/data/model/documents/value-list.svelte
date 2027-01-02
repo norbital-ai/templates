@@ -38,6 +38,7 @@
 		marking,
 		pending,
 		on_select,
+		on_show_place,
 		on_correct,
 		on_restore,
 		on_change_rows,
@@ -53,6 +54,7 @@
 		marking: string | null;
 		pending: boolean;
 		on_select(path: string): void;
+		on_show_place?: () => void;
 		on_correct: ((value: Value, next: FieldValue) => void) | null;
 		on_restore: ((value: Value) => void) | null;
 		on_change_rows:
@@ -70,6 +72,7 @@
 
 	let editing = $state<string | null>(null);
 	let draft = $state<FieldValue>(null);
+	let pendingNextPath = $state<string | null>(null);
 	let list = $state<HTMLElement | null>(null);
 	watch(
 		() => selected,
@@ -82,8 +85,45 @@
 		}
 	);
 	watch([() => corrections], () => {
+		if (pendingNextPath !== null) {
+			const targetPath = pendingNextPath;
+			pendingNextPath = null;
+			const nextVal = values.find((one) => one.path === targetPath);
+			if (nextVal !== undefined) {
+				editing = nextVal.path;
+				draft = nextVal.value;
+				on_select(nextVal.path);
+				return;
+			}
+		}
 		editing = null;
 	});
+
+	const nextValueOf = (path: string): Value | null => {
+		const idx = values.findIndex((one) => one.path === path);
+		return idx >= 0 && idx + 1 < values.length ? (values[idx + 1] ?? null) : null;
+	};
+
+	const saveAndNext = (value: Value) => {
+		const nextVal = nextValueOf(value.path);
+		pendingNextPath = nextVal?.path ?? null;
+		on_correct?.(value, draft);
+	};
+
+	const handleEditorKeydown = (event: KeyboardEvent, value: Value) => {
+		if (
+			event.key !== 'Enter' ||
+			event.shiftKey ||
+			pending ||
+			!(event.target instanceof HTMLInputElement) ||
+			event.target.getAttribute('role') === 'combobox' ||
+			event.target.closest('[data-slot="popover-content"]') !== null
+		)
+			return;
+		event.preventDefault();
+		pendingNextPath = null;
+		on_correct?.(value, draft);
+	};
 
 	watch(
 		() => editing,
@@ -130,17 +170,18 @@
 	{@const wasText = t('values.was', {
 		value: before === undefined ? '—' : shown(before, ctx)
 	})}
+	{@const nextVal = chosen ? nextValueOf(value.path) : null}
 	<div
 		class={['rounded-sm px-2 py-1.5', chosen ? 'bg-accent/60' : 'hover:bg-accent/30']}
 		data-value={value.path}
 	>
 		<button
 			type="button"
-			class="block w-full text-left text-sm"
+			class="block w-full rounded-sm text-left text-sm transition-colors active:bg-accent/80"
 			aria-pressed={chosen}
 			onclick={() => on_select(value.path)}
 		>
-			<Columns count={5} gap="sm" collapse="none">
+			<Columns count={5} gap="sm" collapse="compact">
 				<Column span={2}>
 					<span class="text-muted-foreground block min-w-0 break-words">
 						{value.field.title}
@@ -154,8 +195,8 @@
 							{/if}
 							{shown(value, ctx)}
 						</span>
-						{#if changed}
-							<Badge variant="outline" class="max-w-full" title={wasText}>
+						{#if changed && !chosen}
+							<Badge variant="outline" class="max-w-full">
 								<span class="truncate">{wasText}</span>
 							</Badge>
 						{/if}
@@ -165,65 +206,100 @@
 		</button>
 		{#if chosen && editing === value.path}
 			<Bound pad="xs">
-				<Stack gap="sm">
-					<Editor
-						{ctx}
-						id={`${prefix}-edit`}
-						name={value.path}
-						kind={kindOf(value.field)}
-						value={draft}
-						on_change={(next) => (draft = next)}
-					/>
-					<Inline gap="sm">
-						<Button disabled={pending} onclick={() => on_correct?.(value, draft)}>
-							{t('action.save')}
-						</Button>
-						<Button variant="ghost" onclick={() => (editing = null)}>{t('action.cancel')}</Button>
-					</Inline>
-				</Stack>
+				<!-- svelte-ignore a11y_no_static_element_interactions -->
+				<div onkeydown={(event) => handleEditorKeydown(event, value)}>
+					<Stack gap="sm">
+						{#if changed}
+							<p class="text-meta break-words">{wasText}</p>
+						{/if}
+						<Editor
+							{ctx}
+							id={`${prefix}-edit`}
+							name={value.path}
+							kind={kindOf(value.field)}
+							value={draft}
+							on_change={(next) => (draft = next)}
+						/>
+						<Cluster gap="sm" align="center">
+							<Button
+								disabled={pending}
+								onclick={() => {
+									pendingNextPath = null;
+									on_correct?.(value, draft);
+								}}
+							>
+								{t('action.save')}
+							</Button>
+							{#if nextVal !== null}
+								<Button variant="outline" disabled={pending} onclick={() => saveAndNext(value)}>
+									{t('values.save_and_next')}
+								</Button>
+							{/if}
+							<Button
+								variant="ghost"
+								onclick={() => {
+									pendingNextPath = null;
+									editing = null;
+								}}>{t('action.cancel')}</Button
+							>
+						</Cluster>
+					</Stack>
+				</div>
 			</Bound>
-		{:else if chosen && (place === undefined || on_correct !== null || on_mark !== null)}
+		{:else if chosen && (changed || place === undefined || on_show_place !== undefined || on_correct !== null || on_mark !== null)}
 			<Bound pad="xs">
-				<Cluster gap="sm" align="center">
-					{#if place === undefined}<span class="text-meta">{t('values.no_place')}</span>{/if}
-					{#if on_correct !== null}
-						<Button
-							variant="outline"
-							onclick={() => {
-								editing = value.path;
-								draft = value.value;
-							}}
-						>
-							<Icon name="lucide:pencil" class="size-3.5" />{t('values.correct')}
-						</Button>
+				<Stack gap="xs">
+					{#if changed}
+						<p class="text-meta break-words">{wasText}</p>
 					{/if}
-					{#if changed && on_restore !== null}
-						<Button variant="ghost" disabled={pending} onclick={() => on_restore(value)}>
-							{t('values.restore')}
-						</Button>
-					{/if}
-					{#if on_mark !== null}
-						<Button
-							variant={marking === value.path ? 'default' : 'ghost'}
-							onclick={() => on_mark(value)}
-						>
-							<Icon name="lucide:scan" class="size-3.5" />
-							{marking === value.path ? t('values.marking') : t('values.mark')}
-						</Button>
-					{/if}
-				</Cluster>
+					<Cluster gap="sm" align="center">
+						{#if place === undefined}
+							<span class="text-meta">{t('values.no_place')}</span>
+						{:else if on_show_place !== undefined}
+							<Button variant="ghost" onclick={on_show_place}>
+								<Icon name="lucide:file-search" class="size-3.5" />
+								{t('values.show', { page: place.page })}
+							</Button>
+						{/if}
+						{#if on_correct !== null}
+							<Button
+								variant="outline"
+								onclick={() => {
+									editing = value.path;
+									draft = value.value;
+								}}
+							>
+								<Icon name="lucide:pencil" class="size-3.5" />{t('values.correct')}
+							</Button>
+						{/if}
+						{#if changed && on_restore !== null}
+							<Button variant="ghost" disabled={pending} onclick={() => on_restore(value)}>
+								{t('values.restore')}
+							</Button>
+						{/if}
+						{#if on_mark !== null}
+							<Button
+								variant={marking === value.path ? 'default' : 'ghost'}
+								onclick={() => on_mark(value)}
+							>
+								<Icon name="lucide:scan" class="size-3.5" />
+								{marking === value.path ? t('values.marking') : t('values.mark')}
+							</Button>
+						{/if}
+					</Cluster>
+				</Stack>
 			</Bound>
 		{/if}
 	</div>
 {/snippet}
 
-<Bound pad="xs" bind:ref={list}>
+<Bound pad="xs" bind:ref={list} class="pb-24">
 	<Stack gap="md">
 		{#each keyedSections as section (section.key)}
 			{@const held = valuesBySection.get(section.key) ?? []}
 			{@const hasListEdit = corrections.some((one) => one.path === section.key)}
 			<section>
-				<Inline gap="sm" align="center" justify="between" class="px-2 pb-1">
+				<Cluster gap="sm" align="center" justify="between" class="px-2 pb-1">
 					<h3 class="text-label min-w-0 break-words">{section.title}</h3>
 					{#if section.repeats && on_change_rows !== null}
 						<Cluster gap="xs" align="center">
@@ -241,7 +317,7 @@
 							</Button>
 						</Cluster>
 					{/if}
-				</Inline>
+				</Cluster>
 				{#if section.repeats}
 					{#each Map.groupBy(held, (one) => one.line) as [line, ones] (line)}
 						{#if line !== null}

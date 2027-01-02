@@ -346,6 +346,7 @@ const assignmentOf = (row: Unchecked): ReviewFacts['assignment'] => ({
 	scheduled_for: String(row.scheduled_for),
 	description: row.description,
 	status: row.status,
+	amount_charged: row.amount_charged,
 	summary: row.summary,
 	location: row.location
 });

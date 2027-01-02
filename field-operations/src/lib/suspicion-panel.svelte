@@ -30,7 +30,7 @@
 	}: {
 		ctx: PageContext<'field_ops_controller' | '$approval'>;
 		job: Id<'job_assignments'>;
-		on_open: (photo: { name: string; url: string }) => void;
+		on_open: (photo: { name: string; url: string; original_url?: string }) => void;
 		findings?: boolean;
 	} = $props();
 
@@ -79,9 +79,15 @@
 				})
 			: null
 	);
-	const view = (file: FileRef) => ({ name: file.name, url: ctx.file_url(file, { preview: 1024 }) });
+	const view = (file: FileRef) => ({
+		name: file.name,
+		url: ctx.file_url(file, { preview: 1024 }),
+		original_url: ctx.file_url(file)
+	});
 	const snapshotUrl = (fileId: string, fileName: string) =>
 		ctx.file_url(file_ref({ id: fileId, name: fileName, mime: 'image/jpeg' }), { preview: 1024 });
+	const snapshotOriginalUrl = (fileId: string, fileName: string) =>
+		ctx.file_url(file_ref({ id: fileId, name: fileName, mime: 'image/jpeg' }));
 
 	const flagged = $derived(photos.current?.rows ?? []);
 	const reviewRows = $derived(reviews.current?.rows ?? []);
@@ -91,18 +97,24 @@
 
 <Stack gap="md">
 	{#if findings}
-		<Inline justify="between" align="center" gap="sm">
+		<Cluster justify="between" align="center" gap="sm">
 			<p class="min-w-0 text-meta">
 				{t('component.suspicion_logs_description')}
 			</p>
 			<Cluster gap="xs" align="center">
 				{#if reviewRun !== null}
 					<Popover.Root>
-						<Popover.Trigger
-							aria-label={t('app.field_ops_controller.run_suspicion_review')}
-							title={t('app.field_ops_controller.run_suspicion_review')}
-						>
-							<Icon name="lucide:activity" class="size-4 text-muted-foreground" />
+						<Popover.Trigger>
+							{#snippet child({ props })}
+								<Button
+									{...props}
+									variant="ghost"
+									size="icon"
+									aria-label={t('app.field_ops_controller.run_suspicion_review')}
+								>
+									<Icon name="lucide:activity" class="size-4 text-muted-foreground" />
+								</Button>
+							{/snippet}
 						</Popover.Trigger>
 						<Popover.Content align="end" max_width={384} class="wrap-anywhere text-sm">
 							<RunStatus
@@ -125,7 +137,7 @@
 					</Button>
 				{/if}
 			</Cluster>
-		</Inline>
+		</Cluster>
 	{/if}
 
 	<Grid minimum="compact" gap="md">
@@ -155,7 +167,7 @@
 								type="button"
 								gap="sm"
 								align="start"
-								class="w-full text-left"
+								class="-m-1 w-full rounded-control p-1 text-left transition-colors hover:bg-surface-hover active:bg-accent"
 								aria-label={t('component.open_photo', { name: photo.photo.name })}
 								onclick={() => on_open(view(photo.photo))}
 							>
@@ -222,7 +234,12 @@
 					<Stack gap="sm">
 						{#each pairs as pair (pair.id)}
 							{@const ownUrl = snapshotUrl(pair.own.fileId, pair.own.fileName)}
+							{@const ownOriginalUrl = snapshotOriginalUrl(pair.own.fileId, pair.own.fileName)}
 							{@const candidateUrl = snapshotUrl(pair.candidate.fileId, pair.candidate.fileName)}
+							{@const candidateOriginalUrl = snapshotOriginalUrl(
+								pair.candidate.fileId,
+								pair.candidate.fileName
+							)}
 							<Surface as="article" tone="subtle" padding="xs" radius="control">
 								<Stack gap="xs">
 									<p class="text-meta tabular-nums">
@@ -233,12 +250,17 @@
 											}
 										)}
 									</p>
-									<Cluster gap="xs" align="center">
+									<Inline gap="xs" align="center">
 										<button
 											type="button"
-											class="shrink-0"
+											class="shrink-0 rounded transition-transform active:scale-[0.98]"
 											aria-label={t('component.open_photo', { name: pair.own.fileName })}
-											onclick={() => on_open({ name: pair.own.fileName, url: ownUrl })}
+											onclick={() =>
+												on_open({
+													name: pair.own.fileName,
+													url: ownUrl,
+													original_url: ownOriginalUrl
+												})}
 										>
 											<Image
 												src={ownUrl}
@@ -253,9 +275,14 @@
 										/>
 										<button
 											type="button"
-											class="shrink-0"
+											class="shrink-0 rounded transition-transform active:scale-[0.98]"
 											aria-label={t('component.open_photo', { name: pair.candidate.fileName })}
-											onclick={() => on_open({ name: pair.candidate.fileName, url: candidateUrl })}
+											onclick={() =>
+												on_open({
+													name: pair.candidate.fileName,
+													url: candidateUrl,
+													original_url: candidateOriginalUrl
+												})}
 										>
 											<Image
 												src={candidateUrl}
@@ -264,11 +291,11 @@
 												image_class="size-full object-cover"
 											/>
 										</button>
-										<span class="min-w-0 truncate text-meta">
-											{pair.candidate.assignmentTitle ??
-												t('component.similar_photo_assignment_unavailable')}
-										</span>
-									</Cluster>
+									</Inline>
+									<p class="truncate text-meta">
+										{pair.candidate.assignmentTitle ??
+											t('component.similar_photo_assignment_unavailable')}
+									</p>
 								</Stack>
 							</Surface>
 						{/each}

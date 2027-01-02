@@ -1,6 +1,15 @@
 <script lang="ts">
 	import type { AppPageContext } from '@norbital-ai/fuselage/page';
-	import { AppShell, Grid, Inline, Scroll, Split, Stack, Surface } from '@norbital-ai/ui/layout';
+	import {
+		AppShell,
+		Cluster,
+		Grid,
+		Inline,
+		Scroll,
+		Split,
+		Stack,
+		Surface
+	} from '@norbital-ai/ui/layout';
 	import {
 		Button,
 		Combobox,
@@ -248,8 +257,8 @@
 	variant="full"
 >
 	{#snippet actions()}
-		<div class="flex items-center gap-3">
-			<div {@attach ctx.ui.landmarks?.anchor('day')}>
+		<Cluster gap="sm" align="center">
+			<div class="min-w-0" {@attach ctx.ui.landmarks?.anchor('day')}>
 				<Editor
 					{ctx}
 					name="law_on"
@@ -258,7 +267,10 @@
 					on_change={(next) => (picked = next == null ? null : String(next))}
 				/>
 			</div>
-			<div class="min-w-72" {@attach ctx.ui.landmarks?.anchor('jurisdiction')}>
+			<div
+				class="w-full max-w-72 min-w-0 flex-1 basis-56"
+				{@attach ctx.ui.landmarks?.anchor('jurisdiction')}
+			>
 				<Combobox
 					aria-label={ctx.t('app.settings.jurisdiction')}
 					options={heads.map((row) => ({
@@ -271,7 +283,7 @@
 					on_change={(next) => (chosen = next)}
 				/>
 			</div>
-		</div>
+		</Cluster>
 	{/snippet}
 	{#if head}{#key head.code}<RecordShell {ctx} of="jurisdiction" id={head.id} header={false}>
 				<Stack size="fill" gap="sm">

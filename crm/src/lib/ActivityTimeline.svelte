@@ -259,7 +259,7 @@
 										size="icon"
 										class="text-tone-warning-text"
 										aria-label={t('meetings.resume')}
-										title={t('meetings.resume')}
+										hint={t('meetings.resume')}
 									>
 										<Icon name="lucide:mic" class="size-4" />
 									</Button>

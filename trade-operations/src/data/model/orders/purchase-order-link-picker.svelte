@@ -18,7 +18,7 @@
 	// lets them link 1..N mirrored POs (or specific PO lines matching the product) and still fall back to
 	// external PO text for unmirrored Kingdee POs; otherwise degrades cleanly to `&`-separated PO text.
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Badge, Combobox, Icon, Input, format } from '@norbital-ai/ui';
+	import { Button, Combobox, Icon, Input, format } from '@norbital-ai/ui';
 	import {
 		purchaseOrderRef,
 		splitKingdeePurchaseRefs
@@ -221,40 +221,44 @@
 </script>
 
 {#if canPickPurchaseOrder}
-	<div class="flex flex-col gap-1">
+	<div class="flex flex-col gap-1.5">
 		{#if links.length > 0}
-			<div class="flex flex-wrap items-center gap-1">
+			<ul class="flex flex-col gap-1.5">
 				{#each links as link, idx (`${linkKeyOf(link)}:${idx}`)}
-					<Badge
-						variant="outline"
-						class="inline-flex max-w-full items-center gap-1 pr-1 font-mono text-xs"
+					<li
+						class="flex flex-wrap items-center gap-1.5 rounded-control border border-border bg-surface-subtle px-2 py-1"
 					>
-						<span class="truncate">{link.label}</span>
+						<span class="min-w-0 flex-1 truncate font-mono text-xs">{link.label}</span>
 						{#if links.length >= 2}
-							<input
-								type="text"
-								inputmode="decimal"
-								{disabled}
-								value={link.allocated_qty}
-								placeholder={ctx.t('orders.po_link.allocated_qty_placeholder')}
-								aria-label={ctx.t('models.order_line_purchase_links.fields.allocated_qty')}
-								class="border-border bg-background text-foreground w-12 rounded border px-1 py-0 text-right font-sans text-xs tabular-nums outline-none focus:border-ring"
-								oninput={(event) => setQtyAt(idx, event.currentTarget.value)}
-							/>
+							<div class="w-24 shrink-0">
+								<Input
+									type="text"
+									inputmode="decimal"
+									enterkeyhint="done"
+									autocomplete="off"
+									{disabled}
+									value={link.allocated_qty}
+									placeholder={ctx.t('orders.po_link.allocated_qty_placeholder')}
+									aria-label={ctx.t('models.order_line_purchase_links.fields.allocated_qty')}
+									class="text-right tabular-nums"
+									oninput={(event) => setQtyAt(idx, event.currentTarget.value)}
+								/>
+							</div>
 						{/if}
 						{#if !disabled}
-							<button
+							<Button
 								type="button"
-								class="text-muted-foreground hover:text-foreground inline-flex size-4 cursor-pointer items-center justify-center rounded-sm"
+								variant="ghost"
+								size="icon"
 								aria-label={ctx.t('orders.po_link.remove_po')}
 								onclick={() => removeAt(idx)}
 							>
-								<Icon name="lucide:x" class="size-3" />
-							</button>
+								<Icon name="lucide:x" class="size-3.5" />
+							</Button>
 						{/if}
-					</Badge>
+					</li>
 				{/each}
-			</div>
+			</ul>
 		{/if}
 		<Combobox
 			open={opened}
@@ -287,6 +291,8 @@
 {:else}
 	<Input
 		aria-label={aria_label ?? ctx.t('models.order_lines.fields.purchase_order_no')}
+		autocomplete="off"
+		enterkeyhint="done"
 		{disabled}
 		value={plainTextValue}
 		oninput={(event) => {

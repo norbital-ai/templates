@@ -11,6 +11,8 @@
 		Combobox,
 		Editor,
 		FieldControl,
+		Input,
+		SegmentedControl,
 		Sheet,
 		Textarea,
 		use_act
@@ -35,7 +37,8 @@
 	let date = $state<PlainDate>(clock.today);
 	const PLAIN = new Intl.NumberFormat('en', { useGrouping: false, maximumFractionDigits: 20 });
 	let chosen = $state<string | null>(null);
-	let amount = $state<number | null>(null);
+	let operation = $state<'ADD' | 'DEDUCT'>('ADD');
+	let amountText = $state('');
 	let note = $state('');
 	const adjustment = use_act(ctx);
 	const saving = $derived(adjustment.pending);
@@ -87,11 +90,17 @@
 				? 'HOUR'
 				: 'DAY'
 	);
+	const amount = $derived.by(() => {
+		const normalized = amountText.trim().replace(',', '.');
+		if (normalized === '') return null;
+		const parsed = Number(normalized);
+		return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+	});
 	const valid = $derived(
 		chosen !== null &&
 			options.some((option) => option.value === chosen) &&
 			amount !== null &&
-			amount !== 0 &&
+			amount > 0 &&
 			(unit !== 'DAY' || Number.isInteger(amount * 2)) &&
 			note.trim() !== ''
 	);
@@ -101,11 +110,11 @@
 			ctx.create.ledger_entry([
 				{
 					balance_id: balanceId,
-					operation: amount < 0 ? 'DEDUCT' : 'ADD',
+					operation,
 					account,
 					code: chosen.slice(chosen.indexOf(':') + 1),
 					measure: account === 'claim' ? 'limit' : 'entitled',
-					amount: PLAIN.format(Math.abs(amount)),
+					amount: PLAIN.format(amount),
 					unit,
 					effective_on: date,
 					note: note.trim()
@@ -146,6 +155,19 @@
 					on_change={(next) => (chosen = next)}
 				/>
 			</FieldControl>
+			<FieldControl id="balance-adjust-operation" label={t('balance.operation')}>
+				<SegmentedControl
+					id="balance-adjust-operation"
+					label={t('balance.operation')}
+					options={[
+						{ value: 'ADD', label: t('balance.operation_add') },
+						{ value: 'DEDUCT', label: t('balance.operation_deduct') }
+					]}
+					value={operation}
+					disabled={saving}
+					on_change={(next) => (operation = next)}
+				/>
+			</FieldControl>
 			<FieldControl
 				id="balance-adjust-amount"
 				label={unit === 'MONEY'
@@ -154,14 +176,19 @@
 						? t('balance.hours')
 						: t('balance.days')}
 			>
-				<Editor
-					{ctx}
+				<Input
 					id="balance-adjust-amount"
-					name="amount"
-					kind={{ kind: 'number' }}
-					value={amount}
+					type="text"
+					inputmode="decimal"
+					enterkeyhint="done"
+					autocomplete="off"
+					value={amountText}
 					disabled={saving}
-					on_change={(next) => (amount = typeof next === 'number' ? next : null)}
+					placeholder={unit === 'DAY' ? '0.5' : '0'}
+					oninput={(event) => {
+						const raw = event.currentTarget.value.replace(/-/g, '');
+						amountText = raw;
+					}}
 				/>
 			</FieldControl>
 			<Column span="all">
@@ -170,9 +197,11 @@
 				</FieldControl>
 			</Column>
 		</Grid>
-		<Cluster gap="sm" justify="end">
+	</Stack>
+	{#snippet footer()}
+		<Cluster gap="sm" justify="end" class="w-full">
 			<Button variant="outline" disabled={saving} onclick={onclose}>{t('component.cancel')}</Button>
 			<Button disabled={saving || !valid} onclick={save}>{t('balance.adjust')}</Button>
 		</Cluster>
-	</Stack>
+	{/snippet}
 </Sheet>

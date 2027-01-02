@@ -25,7 +25,7 @@ Import leads from Excel, CSV or Apollo without creating duplicate companies. Eve
 
 ### Your Google Docs, inside the workspace
 
-Link the Google Docs of a company or a job in its **Documents** tab, beside its files, and open any of them in place. It is Google's own editor, so you read and edit a document beside the client's record without leaving the workspace.
+Link the Google Docs of a company or a job in its **Documents** tab, beside its files, and open any of them in place. It is Google's own editor, so you read and edit a document beside the client's record without leaving the workspace. On a phone or a tablet the document opens in Google Docs, with a preview in the record if you ask for it.
 
 - After each recorded meeting, Norbius adds a dated section to the document you chose for meeting notes: who met, a summary, the decisions, the requirements heard and the next steps.
 - When it could not, the meeting's owner gets a notice that says what to connect or check.

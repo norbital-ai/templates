@@ -12,7 +12,7 @@
 		type Value,
 		value_object
 	} from '@norbital-ai/ui';
-	import { Inline, Stack } from '@norbital-ai/ui/layout';
+	import { Stack } from '@norbital-ai/ui/layout';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { Law } from '../../../service/law_fold/+service.js';
 	import { isJsonObject } from '../../../service/foundation/+service.js';
@@ -59,9 +59,9 @@
 	);
 </script>
 
-<Stack gap="sm">
+<Stack gap="sm" class="@container">
 	{#each entries as [code, value], index (code)}
-		<Inline gap="sm">
+		<div class="grid gap-2 @sm:grid-cols-[minmax(0,1fr)_8rem_auto] @sm:items-center">
 			<Combobox
 				id={`${field.id}-${index}`}
 				disabled={field.disabled}
@@ -70,24 +70,30 @@
 				display={code}
 				on_change={(next) => next !== null && rename(code, next)}
 			/>
-			<Input
-				type="number"
-				min="0"
-				disabled={field.disabled}
-				value={amountOf(value)}
-				aria-label={code}
-				oninput={(event) => set(code, { amount: Number(event.currentTarget.value) })}
-			/>
-			<Button
-				variant="ghost"
-				size="icon"
-				disabled={field.disabled}
-				aria-label={ctx.t('component.remove_item', { item: code })}
-				onclick={() => remove(code)}
-			>
-				<Icon name="lucide:x" class="size-3.5" />
-			</Button>
-		</Inline>
+			<div class="flex items-center gap-2 @sm:contents">
+				<div class="min-w-0 flex-1">
+					<Input
+						type="number"
+						inputmode="decimal"
+						enterkeyhint="done"
+						min="0"
+						disabled={field.disabled}
+						value={amountOf(value)}
+						aria-label={code}
+						oninput={(event) => set(code, { amount: Number(event.currentTarget.value) })}
+					/>
+				</div>
+				<Button
+					variant="ghost"
+					size="icon"
+					disabled={field.disabled}
+					aria-label={ctx.t('component.remove_item', { item: code })}
+					onclick={() => remove(code)}
+				>
+					<Icon name="lucide:x" class="size-3.5" />
+				</Button>
+			</div>
+		</div>
 	{/each}
 	{#if !field.disabled}
 		<Combobox

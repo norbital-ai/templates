@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { ModelPageContext, ModelRecordView, PageContext } from '@norbital-ai/fuselage/page';
 	import { Dialog, PdfPreview, SegmentedControl } from '@norbital-ai/ui';
-	import { Inline, Stack } from '@norbital-ai/ui/layout';
+	import { Cluster, Stack } from '@norbital-ai/ui/layout';
 	import { buildPodReceiptHtml } from './pod-pdf.js';
 
 	let {
@@ -64,8 +64,11 @@
 <Dialog.Root bind:open>
 	<Dialog.Content class="max-w-3xl">
 		<Dialog.Header>
-			<Inline align="center" justify="between" gap="sm">
-				<Dialog.Title>{t('pod.receipt')}</Dialog.Title>
+			<Dialog.Title>{t('pod.receipt')}</Dialog.Title>
+		</Dialog.Header>
+		<Stack gap="sm">
+			<Cluster align="center" justify="between" gap="sm">
+				<span class="text-meta">{t('pod.receipt_language')}</span>
 				<SegmentedControl
 					label={t('pod.receipt_language')}
 					options={[
@@ -75,9 +78,7 @@
 					value={receiptLocale}
 					on_change={(next) => (receiptLocale = next)}
 				/>
-			</Inline>
-		</Dialog.Header>
-		<Stack gap="sm">
+			</Cluster>
 			<PdfPreview
 				source={receipt}
 				title={t('pod.receipt')}

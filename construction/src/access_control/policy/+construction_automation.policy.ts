@@ -4,7 +4,7 @@ import { policy, teams_holding } from '@norbital-ai/fuselage';
 export default policy({
 	audience: 'system',
 	description:
-		'Background automation authority for messaging sync and filing, BIM costing, Autodesk syncs, and claim drafting.',
+		'Background automation authority for message capture, BIM costing, Autodesk syncs, and claim drafting.',
 	grants: {
 		projects: {
 			read: true,

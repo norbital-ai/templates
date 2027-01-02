@@ -26,7 +26,8 @@
 	let period = $state.raw<TradePeriod>({
 		basis: tradeBases.find((name) => name === linked.get('basis')) ?? 'order',
 		step: periodSteps.find((name) => name === linked.get('step')) ?? 'month',
-		on: parseOptDate(linked.get('on'))
+		on: parseOptDate(linked.get('on')),
+		to: parseOptDate(linked.get('to'))
 	});
 	let as_of = $state<PlainDate>(parseOptDate(linked.get('as_of')) ?? day.today);
 	const tabNames = [
@@ -51,6 +52,7 @@
 			q.set('basis', period.basis);
 			q.set('step', period.step);
 			if (period.on) q.set('on', period.on);
+			if (period.step === 'range' && period.to) q.set('to', period.to);
 		}
 		if (url.href !== location.href) history.replaceState(history.state, '', url);
 	});

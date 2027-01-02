@@ -1,7 +1,6 @@
 /**
  * Thin Effect I/O adapter for construction message intake: voice transcription, System 1
- * routing, System 2 autonomous task filing with fallback structured inference, stalled-run
- * recovery, and contact-driven requeuing.
+ * routing, System 2 structured extraction, stalled-run recovery, and contact-driven requeuing.
  */
 import { DateTime, Effect, Option, Result } from 'effect';
 import {
@@ -20,11 +19,10 @@ import {
 import { MESSAGE_PARTS } from '../message_import/+service.ts';
 import { conversationId, skipRacedWrite } from '../message_import/io.ts';
 import {
-	buildFallbackExtractionWrites,
-	buildFallbackInferenceMaterial,
+	buildExtractionMaterial,
+	buildExtractionWrites,
 	buildIgnoredRoutingPatch,
 	buildSys1ClassificationRequest,
-	buildSys2IntakeTask,
 	chunkWindowSources,
 	collectIntakeHandles,
 	collectIntakeSourceLookups,
@@ -96,7 +94,7 @@ type PendingExtraction = {
 	readonly detail: string;
 	readonly projectId: Id<'projects'>;
 	readonly contactId: Id<'contacts'> | null;
-	readonly conversationId: string | null;
+	readonly priorWindow: readonly PriorMessageRow[];
 };
 
 const readWindowBatch = (
@@ -381,31 +379,7 @@ const routePendingMessage = Effect.fnUntraced(function* (input: {
 	};
 });
 
-const trySys2TaskExtraction = Effect.fnUntraced(function* (
-	readyForExtraction: readonly PendingExtraction[],
-	projects: readonly DirectoryProject[],
-	ctx: Pick<Ctx, 'ai' | 'now'>
-) {
-	const projectById = new Map(projects.map((p) => [p.id, p] as const));
-	const built = buildSys2IntakeTask({
-		entries: readyForExtraction,
-		projectById,
-		now: ctx.now
-	});
-	return yield* ctx.ai.sys_2
-		.task({
-			key: 'intake',
-			description: built.description,
-			prompt: built.prompt,
-			...(built.files.length > 0 ? { files: built.files } : {})
-		})
-		.pipe(
-			Effect.map(() => true),
-			Effect.catchTag('Unavailable', () => Effect.succeed(false))
-		);
-});
-
-const recordFallbackConflict = Effect.fnUntraced(function* (
+const recordFilingConflict = Effect.fnUntraced(function* (
 	messageId: Id<'project_messages'>,
 	ctx: Pick<Ctx, 'query' | 'update'>
 ) {
@@ -430,7 +404,7 @@ const recordFallbackConflict = Effect.fnUntraced(function* (
 const whenNonEmpty = <T, O>(rows: readonly T[], make: (rows: readonly T[]) => O): O[] =>
 	rows.length > 0 ? [make(rows)] : [];
 
-const commitFallbackWrites = Effect.fnUntraced(function* (
+const commitExtraction = Effect.fnUntraced(function* (
 	item: IntakeItem,
 	revision: number,
 	writes: {
@@ -466,7 +440,7 @@ const commitFallbackWrites = Effect.fnUntraced(function* (
 			])
 		),
 		Effect.catchTag('ActConflict', () =>
-			recordFallbackConflict(item.id, ctx).pipe(
+			recordFilingConflict(item.id, ctx).pipe(
 				Effect.tapCause((cause) =>
 					Effect.logWarning(`Failed to record conflict on project_message ${item.id}`, cause)
 				),
@@ -480,7 +454,7 @@ const commitFallbackWrites = Effect.fnUntraced(function* (
 	}
 });
 
-const runFallbackForEntry = Effect.fnUntraced(function* (input: {
+const extractMessage = Effect.fnUntraced(function* (input: {
 	readonly entry: PendingExtraction;
 	readonly project: DirectoryProject;
 	readonly tasks: readonly QueryRow<'tasks', 'filing'>[];
@@ -490,13 +464,14 @@ const runFallbackForEntry = Effect.fnUntraced(function* (input: {
 	readonly ctx: Ctx;
 }) {
 	const { entry, project, tasks, contracts, taskRevision, taskFiles, ctx } = input;
-	const { item, revision, detail, contactId } = entry;
+	const { item, revision, detail, contactId, priorWindow } = entry;
 	const allFiles: readonly FileRef[] = item.attachments ?? [];
-	const material = buildFallbackInferenceMaterial({
+	const material = buildExtractionMaterial({
 		project,
 		today: ctx.today,
 		item,
 		detail,
+		priorWindow,
 		attachments: allFiles,
 		tasks,
 		contracts
@@ -530,7 +505,7 @@ const runFallbackForEntry = Effect.fnUntraced(function* (input: {
 			}
 		}),
 		onSuccess: (found) =>
-			buildFallbackExtractionWrites({
+			buildExtractionWrites({
 				messageId: item.id,
 				occurredAt: item.occurred_at,
 				safeDate: instantToLocalDate(item.occurred_at, ctx.tz, ctx.today),
@@ -547,15 +522,15 @@ const runFallbackForEntry = Effect.fnUntraced(function* (input: {
 			})
 	});
 
-	yield* commitFallbackWrites(item, revision, writes, taskRevision, ctx);
+	yield* commitExtraction(item, revision, writes, taskRevision, ctx);
 });
 
-const runFallbackExtraction = Effect.fnUntraced(function* (
-	fallbackQueue: readonly PendingExtraction[],
+const extractMessages = Effect.fnUntraced(function* (
+	ready: readonly PendingExtraction[],
 	projects: readonly DirectoryProject[],
 	ctx: Ctx
 ) {
-	const filedProjects = [...new Set(fallbackQueue.map((entry) => entry.projectId))];
+	const filedProjects = [...new Set(ready.map((entry) => entry.projectId))];
 	const context = yield* Effect.all(
 		{
 			contracts: ctx.query.contracts({
@@ -580,10 +555,10 @@ const runFallbackExtraction = Effect.fnUntraced(function* (
 		context.tasks.rows.map((t) => [t.id, t.attachments ?? []])
 	);
 
-	for (const entry of fallbackQueue) {
+	for (const entry of ready) {
 		const project = projects.find((p) => p.id === entry.projectId);
 		if (project === undefined) continue;
-		yield* runFallbackForEntry({
+		yield* extractMessage({
 			entry,
 			project,
 			tasks: context.tasks.rows.filter((t) => t.project_id === project.id),
@@ -616,6 +591,7 @@ const classifyIntakeItem = Effect.fnUntraced(function* (
 		loaded.contacts
 	);
 
+	const priorWindow = sourceRow === undefined ? [] : (loaded.windows.get(sourceRow.id) ?? []);
 	let routed: RoutingPatch | null = null;
 	let nextAiUnavailable = aiUnavailable;
 	if (item.classification === 'pending') {
@@ -628,7 +604,7 @@ const classifyIntakeItem = Effect.fnUntraced(function* (
 			sourceRow,
 			contactId: contact?.id ?? null,
 			classifier,
-			priorWindow: sourceRow === undefined ? [] : (loaded.windows.get(sourceRow.id) ?? []),
+			priorWindow,
 			projects: loaded.projects,
 			partnerContracts: loaded.partnerContracts,
 			aiUnavailable,
@@ -639,7 +615,7 @@ const classifyIntakeItem = Effect.fnUntraced(function* (
 	}
 
 	return {
-		sourceRow,
+		priorWindow,
 		heard,
 		routed,
 		detail,
@@ -666,7 +642,7 @@ const flushRoutingWrites = Effect.fnUntraced(function* (
 function collectItemStep(
 	item: IntakeItem,
 	step: {
-		readonly sourceRow: SourceMessageRow | undefined;
+		readonly priorWindow: readonly PriorMessageRow[];
 		readonly heard: TranscriptionPatch | null;
 		readonly routed: RoutingPatch | null;
 		readonly detail: string;
@@ -697,7 +673,7 @@ function collectItemStep(
 			detail: step.detail,
 			projectId: item.project_id,
 			contactId: item.contact_id ?? null,
-			conversationId: step.sourceRow?.conversation ?? null
+			priorWindow: step.priorWindow
 		});
 	}
 }
@@ -722,7 +698,7 @@ export const fileMessages = Effect.fnUntraced(function* (
 
 	for (const item of items) {
 		const step: {
-			readonly sourceRow: SourceMessageRow | undefined;
+			readonly priorWindow: readonly PriorMessageRow[];
 			readonly heard: TranscriptionPatch | null;
 			readonly routed: RoutingPatch | null;
 			readonly detail: string;
@@ -734,8 +710,7 @@ export const fileMessages = Effect.fnUntraced(function* (
 
 	yield* flushRoutingWrites(routingWrites, ctx);
 	if (readyForExtraction.length === 0) return;
-	const spawned = yield* trySys2TaskExtraction(readyForExtraction, loaded.projects, ctx);
-	if (!spawned) yield* runFallbackExtraction(readyForExtraction, loaded.projects, ctx);
+	yield* extractMessages(readyForExtraction, loaded.projects, ctx);
 });
 
 export const failStalled = Effect.fnUntraced(function* (

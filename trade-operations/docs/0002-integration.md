@@ -38,7 +38,7 @@ Kingdee tables -> verified page -> local table    local change   -> sys_outbox -
      +------------- the SO or PO read back onto the order ------+
 ```
 
-Reads are the normal path. Writes are narrow: an order's SO or PO; where a ledger opts in, a customer's credit limit with the one DO an approved credit release lets through. POs take part
+Reads are the normal path. Writes are narrow: an order's SO or PO; where a ledger opts in, a customer's credit limit with the DOs an approved credit release lets through. POs take part
 once the ledger's **Verified SQL account for purchase documents** is set; until then a PO stays local. Who owns each part of a linked order, what a write sends and what a read brings is
 [the order lifecycle](0005-kingdee-order-lifecycle.md).
 
@@ -139,6 +139,13 @@ page. A month that is the same costs nothing, and a quiet run is one request.
 - **Balances** (`account_entries`, `src/integration/kingdee/accounts.ts`) and **trade lines** (`trade_lines`,
   `src/integration/kingdee/trade-lines.ts`) are described in section 5.
 
+**Where the history starts.** The order feed begins with the orders open in Kingdee, so older ones are never held here.
+The lowest Kingdee order number (`FInterID`) held here, for sales and for purchases each, is where that side's history
+starts (`orderFloors` in `src/integration/kingdee/monthly.ts`, `src/service/kingdee_floors/+service.ts`). Documents of an
+earlier order are not read. A payment, a balance or a trade line that names an order not held here is settled as it
+stands when the order is older than the latest week, and the latest 20 numbers, of orders held here: its month does not
+wait for it. One that names a later order waits, since that order may still be on its way.
+
 Kingdee never deletes an audited document. A document that no longer names an order is told `void`; a payment no longer
 matched becomes inactive; a row of a month that Kingdee no longer has goes. A month whose rows name an order or a party
 that is not here yet is not counted as read: it is read again, and the feed asks for attention (`monthsWaiting`) while
@@ -154,7 +161,7 @@ A network blip is an interrupted page, not a lost business fact. The design hand
 1. **Page + cursor are atomic.** A partial page never lands, and a cursor never runs ahead of its rows. After a
    reconnect the sync re-reads the same window.
 2. **Upserts are keyed by source identity.** A page can be replayed without creating a second row: the key is
-   `source` + `external_code`, `external_id`, `erp_id`, or the model's declared natural key. A repeat updates
+   `source` + `external_code`, `source` + `erp_id`, or the model's declared natural key. A repeat updates
    the same record.
 3. **The source remains the idempotency authority.** A source order family is discovered by its owned `FUUID`
    before a bill number is trusted. A repeated observation updates source evidence; it does not create a second
@@ -187,32 +194,34 @@ changes its month's sums, so its month is read again and the document goes. Remo
 These are real tenant tables, not a hidden schema. "Hidden" here means **no standalone app page**: the row is
 read through an order, party, product, stock or report surface. The table name is the model name.
 
-| Local table                | Source read (SQL Server)                                                                                                                                                                                                      | Read and gate                                                                    | Surfaced as                                                                                                  |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `parties`                  | `t_Item`, `t_Organization`, `t_SubMessage` (list 26), `t_Supplier`                                                                                                                                                            | —                                                                                | Partners list/record, order party picker                                                                     |
-| `products`                 | `t_Item`, `t_ICItem`, unit, brand (class 2038) and category (class 2037) `t_Item`                                                                                                                                             | —                                                                                | Warehouse products, order line picker, price book, reports                                                   |
-| `brands`                   | `t_Item` class 2038 (商品品牌)                                                                                                                                                                                                | —                                                                                | Product brand; Trade configuration → Products → Brands and each profile's brands                             |
-| `warehouses`               | `t_Item`, `t_Stock`, parent `t_Item`                                                                                                                                                                                          | —                                                                                | Warehouse tab, order warehouse picker, price group                                                           |
-| `stock_snapshots`          | `ICInventory`, `t_ICItem`, unit `t_Item`; a lot's first receipt, arrival in its warehouse and last delivery from `ICStockBill`, `ICStockBillEntry`                                                                            | Listed when its fingerprint moved                                                | Warehouse → Stock; the projection; inventory aging                                                           |
-| `stock_balance_history`    | `ICInventory`, `ICStockBill` (`FDate`), `ICStockBillEntry`, `t_ICItem`, `t_Item`, `t_SystemProfile` (the open stock month)                                                                                                    | Opt-in `stockAvailabilityAccount`; sent when its fingerprint moved               | Orders → Delivery plan; a product's past stock                                                               |
-| `credit_snapshots`         | `ICCreditOption` / `ICCreditField` / `ICCreditObject`, `ICSale`/`ICSaleEntry`, `t_Rp_BegData`, `t_RP_ARPBill`, `t_RP_NewReceiveBill`/`t_rp_ARBillOfSH`, `ICStockBill`/`ICStockBillEntry`, `v_IC_CreditPlan_AR`                | Opt-in `creditPolicy` + `creditAccount`                                          | Partner limit, used, available, hold and observation time                                                    |
-| `credit_releases`          | `ICCreditOption`/`ICCreditField`/`ICCreditObject`, unaudited `ICStockBill` (21), full KIS exposure & `v_IC_CreditPlan_AR`; opt-in limit raise and DO audit on approval                                                        | Opt-in `creditPolicy` + `creditAccount` (+ opt-in `directWriteCreditLimit`)      | Partners → Credit release, the customer's Credit releases tab; formal release approvals & bypass trail       |
-| `source_lot_costs`         | `ICStockBill`, `ICStockBillEntry`, `t_ICItem`, `t_Item`                                                                                                                                                                       | Opt-in `stockLotCostAccount`                                                     | Stock cost evidence                                                                                          |
-| `source_stock_commitments` | `SEOrder`, `SEOrderEntry`, `POOrder`, `POOrderEntry`, `t_ICItem`, `t_Item`                                                                                                                                                    | Opt-in `stockAvailabilityAccount`                                                | The projection: orders only Kingdee holds                                                                    |
-| `account_entries`          | `t_RP_Contact` (both sides), `t_RP_NewCheckInfo`, the invoice's plan (`t_RP_Plan_Ar` / `t_RP_Plan_Ap`), `ICSale`, `ICPurchase`, `t_Settle`, `t_Emp`; month-end accruals from `t_Balance`/`t_Account` (2202.03)                | Month by month, opt-in `receivablesAccount` / `payablesAccount`                  | Analysis → Receivables, Payables and Credit; Dashboard; the morning check of unpaid invoices; credit release |
-| `trade_lines`              | audited delivery and receipt lines `ICStockBill`/`ICStockBillEntry`; invoice lines `ICSale`/`ICSaleEntry`, `ICPurchase`/`ICPurchaseEntry`; their order line by `FOrderInterID`/`FOrderEntryID`                                | Month by month, opt-in `invoiceAnalysisAccount` (cost: `deliveryCostAccount`)    | Analysis → Sales and Purchases; commission                                                                   |
-| `source_payments`          | `t_rp_CheckEntry`, `t_RP_NewCheckInfo`, `t_RP_Contact`, `t_RP_NewReceiveBill`, `t_Currency`                                                                                                                                   | Month by month; receipts, payments, refunds and offsets of each order's invoices | An order's Payments tab, commission                                                                          |
-| `source_purchase_orders`   | `POOrder`/`POOrderEntry`, `ICStockBill`/`ICStockBillEntry` (1), `ICPurchase`/`ICPurchaseEntry`, `t_RP_Contact`/`t_RP_Plan_Ap`/`t_rp_CheckEntry`, `ICExpenses`/`ICHookRelations`                                               | Month by month, opt-in `purchaseListingAccount`                                  | Analysis → Purchases: duty and import VAT; the listing export                                                |
-| `transactions`             | deliveries, receipts and returns `ICStockBill`/`ICStockBillEntry` (unaudited `draft` and audited `issued`), invoices and credit notes `ICSale`/`ICSaleEntry` and `ICPurchase`/`ICPurchaseEntry`, by the order each line names | Month by month                                                                   | Order Transactions, delivered quantities, commission (`employee`: the salesperson on a sales invoice)        |
-| `credit_controls`          | `t_SystemProfile` (`CreditEnable`), `ICCreditOption`                                                                                                                                                                          | Opt-in `creditPolicy` + `creditAccount`                                          | Settings → Connections → Integrations → Kingdee: how Kingdee enforces credit                                 |
-| `contacts`                 | `t_Item`, `t_Organization` / `t_Supplier` (`FContact`, `FMobilePhone` or `FPhone`, `FEmail`)                                                                                                                                  | —                                                                                | Partner Contacts (the party's primary contact), order buyer contact                                          |
-| `settlements`              | `t_Settle`                                                                                                                                                                                                                    | Listed when its fingerprint moved                                                | Order payment terms, printed settlement name                                                                 |
-| `packagings`               | `t_Item` class 3001 (包装规格)                                                                                                                                                                                                | —                                                                                | Order line packaging                                                                                         |
-| `orders`                   | `SEOrder`/`POOrder` and entries, `ICOrderAlter`, `ICMaxNum`, `t_User`, `t_Item`, `t_ICItem`, `t_Organization`, `t_Supplier`, `t_Settle`, `t_Emp`, `t_Department`, `t_Currency`                                                | Outbox write (opt-in `writeAccount`)                                             | Orders list, order record (SO or PO header)                                                                  |
+| Local table                | Source read (SQL Server)                                                                                                                                                                                                      | Read and gate                                                                    | Surfaced as                                                                                                             |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `parties`                  | `t_Item`, `t_Organization`, `t_SubMessage` (list 26), `t_Supplier`                                                                                                                                                            | —                                                                                | Partners list/record, order party picker                                                                                |
+| `products`                 | `t_Item`, `t_ICItem`, unit, brand (class 2038) and category (class 2037) `t_Item`                                                                                                                                             | —                                                                                | Warehouse products, order line picker, price book, reports                                                              |
+| `brands`                   | `t_Item` class 2038 (商品品牌)                                                                                                                                                                                                | —                                                                                | Product brand; Config → Products → Brands and each profile's brands                                                     |
+| `warehouses`               | `t_Item`, `t_Stock`, parent `t_Item`                                                                                                                                                                                          | —                                                                                | Warehouse tab, order warehouse picker, price group                                                                      |
+| `stock_snapshots`          | `ICInventory`, `t_ICItem`, unit `t_Item`; a lot's first receipt, arrival in its warehouse and last delivery from `ICStockBill`, `ICStockBillEntry`                                                                            | Listed when its fingerprint moved                                                | Logistics → Warehouse; the projection; inventory aging                                                                  |
+| `stock_balance_history`    | `ICInventory`, `ICStockBill` (`FDate`), `ICStockBillEntry`, `t_ICItem`, `t_Item`, `t_SystemProfile` (the open stock month)                                                                                                    | Opt-in `stockAvailabilityAccount`; sent when its fingerprint moved               | Logistics → Warehouse → Delivery plan; a product's past stock                                                           |
+| `credit_snapshots`         | `ICCreditOption` / `ICCreditField` / `ICCreditObject`, `ICSale`/`ICSaleEntry`, `t_Rp_BegData`, `t_RP_ARPBill`, `t_RP_NewReceiveBill`/`t_rp_ARBillOfSH`, `ICStockBill`/`ICStockBillEntry`, `v_IC_CreditPlan_AR`                | Opt-in `creditPolicy` + `creditAccount`                                          | Partner limit, used, available, hold and observation time                                                               |
+| `credit_releases`          | `ICCreditOption`/`ICCreditField`/`ICCreditObject`, unaudited `ICStockBill` (21), full KIS exposure & `v_IC_CreditPlan_AR`; opt-in limit raise and DO audit on approval                                                        | Opt-in `creditPolicy` + `creditAccount` (+ opt-in `directWriteCreditLimit`)      | Finance → Credit release, the customer's Credit releases tab; formal release approvals & bypass trail                   |
+| `source_lot_costs`         | `ICStockBill`, `ICStockBillEntry`, `t_ICItem`, `t_Item`                                                                                                                                                                       | Opt-in `stockLotCostAccount`                                                     | Cost of the lots in stock, beside the price floors and in Inventory aging                                               |
+| `source_stock_commitments` | `SEOrder`, `SEOrderEntry`, `POOrder`, `POOrderEntry`, `t_ICItem`, `t_Item`                                                                                                                                                    | Opt-in `stockAvailabilityAccount`                                                | The projection: orders only Kingdee holds                                                                               |
+| `account_entries`          | `t_RP_Contact` (both sides), `t_RP_NewCheckInfo`, the invoice's plan (`t_RP_Plan_Ar` / `t_RP_Plan_Ap`), `ICSale`, `ICPurchase`, `t_Settle`, `t_Emp`; month-end accruals from `t_Balance`/`t_Account` (2202.03)                | Month by month, opt-in `receivablesAccount` / `payablesAccount`                  | Reports → Receivables aging, Payables aging and Credit; Dashboard; the morning check of unpaid invoices; credit release |
+| `trade_lines`              | audited delivery and receipt lines `ICStockBill`/`ICStockBillEntry`; invoice lines `ICSale`/`ICSaleEntry`, `ICPurchase`/`ICPurchaseEntry`; their order line by `FOrderInterID`/`FOrderEntryID`                                | Month by month, opt-in `invoiceAnalysisAccount` (cost: `deliveryCostAccount`)    | Reports → Sales and Purchases; commission                                                                               |
+| `source_payments`          | `t_rp_CheckEntry`, `t_RP_NewCheckInfo`, `t_RP_Contact`, `t_RP_NewReceiveBill`, `t_Currency`                                                                                                                                   | Month by month; receipts, payments, refunds and offsets of each order's invoices | An order's Payments tab, commission                                                                                     |
+| `source_purchase_orders`   | `POOrder`/`POOrderEntry`, `ICStockBill`/`ICStockBillEntry` (1), `ICPurchase`/`ICPurchaseEntry`, `t_RP_Contact`/`t_RP_Plan_Ap`/`t_rp_CheckEntry`, `ICExpenses`/`ICHookRelations`                                               | Month by month, opt-in `purchaseListingAccount`                                  | Reports → Purchases: duty and import VAT; the listing export                                                            |
+| `transactions`             | deliveries, receipts and returns `ICStockBill`/`ICStockBillEntry` (unaudited `draft` and audited `issued`), invoices and credit notes `ICSale`/`ICSaleEntry` and `ICPurchase`/`ICPurchaseEntry`, by the order each line names | Month by month                                                                   | Order Transactions, delivered quantities, commission (`employee`: the salesperson on a sales invoice)                   |
+| `credit_controls`          | `t_SystemProfile` (`CreditEnable`), `ICCreditOption`                                                                                                                                                                          | Opt-in `creditPolicy` + `creditAccount`                                          | Settings → Connections → Integrations → Kingdee: how Kingdee enforces credit                                            |
+| `contacts`                 | `t_Item`, `t_Organization` / `t_Supplier` (`FContact`, `FMobilePhone` or `FPhone`, `FEmail`)                                                                                                                                  | —                                                                                | Partner Contacts (the party's primary contact), order buyer contact                                                     |
+| `settlements`              | `t_Settle`                                                                                                                                                                                                                    | Listed when its fingerprint moved                                                | Order payment terms, printed settlement name                                                                            |
+| `packagings`               | `t_Item` class 3001 (包装规格)                                                                                                                                                                                                | —                                                                                | Order line packaging                                                                                                    |
+| `orders`                   | `SEOrder`/`POOrder` and entries, `ICOrderAlter`, `ICMaxNum`, `t_User`, `t_Item`, `t_ICItem`, `t_Organization`, `t_Supplier`, `t_Settle`, `t_Emp`, `t_Department`, `t_Currency`                                                | Outbox write (opt-in `writeAccount`)                                             | Orders list, order record (SO or PO header)                                                                             |
 
 `order_lines` is the SO's or PO's lines: its `kingdee` sync reads `SEOrderEntry` and `POOrderEntry`,
 and a line change writes the order's SO or PO. `order_groups` is the order's
 batches, and `order_amendments` mirrors Kingdee's change log (`ICOrderAlter`) of the orders held here.
+`kingdee_directories` holds the account set's name and its users, employees, currencies and settlement methods, which the
+connection's settings are picked from.
 
 **Balances.** `account_entries` holds one row per Kingdee `t_RP_Contact` entry, customers and suppliers both: an
 audited invoice, expense, receipt or payment that is still open or was settled since 1 January 2025, with its party,
@@ -229,8 +238,9 @@ account, Kingdee's cost and the margin. A credit note's goods are those of the i
 VAT line's those its note names. It is the one source of the sales and purchases reports and of commission.
 
 Local-only tables (never written by Kingdee): `user_profiles`, `brand_assignments`, `order_files`, `activities`, `commercial_settings`,
-`document_templates`, `pricing_floors`, `commission_rules`. A party's `related_party` and non-primary contacts are
-local too; the rest of it and its primary contact come from Kingdee.
+`selling_limits`, `document_templates`, `pricing_floors`, `logistics_carriers`, `check_alerts`, `commission_rules`, and the
+commission runs with their statements, lines, closings and overrides. A party's `related_party` and non-primary contacts,
+a warehouse's `address_override` and a payment term's `archived` are local too; the rest of each comes from Kingdee.
 
 The platform tables beside them carry the sync machinery, not business rows:
 
@@ -354,26 +364,29 @@ without a limit.
 
 Kingdee never says that it refused an audit, so each unaudited DO is judged here as Kingdee would judge it
 (`src/integration/kingdee/credit-release-source.ts`, `releaseMove` in `src/service/credit_release/+service.ts`). `credit_releases`
-holds one row for each unaudited blue delivery Kingdee would block, linked to an order or not, until it is audited.
+holds one open row for a customer, with every unaudited blue delivery of theirs that Kingdee would block, linked to an
+order or not (`deliveries`, each with its own status). A delivery blocked later joins the open row.
 Kingdee must check deliveries at audit for one to wait (信用管理 → 工具 → 公式 → 销售出库 → 控制时点 → 审核单据,
 `ICCreditOption.FCreditType=1`): checked at save, a delivery over the limit is never stored.
 
 - **One snapshot.** The read takes the settings, the unaudited deliveries (at most 500), their customers' exposure and
   oldest open receivable (at most 2,000 customers), and the deliveries it watches, hashed in SQL. With no unaudited
   delivery it computes no exposure. A customer it cannot judge is skipped with a reason, and the others go on.
-- **A release its approvers hold** is left as it is: the read writes every other one, and looks at it again once it is
-  decided. The customer's limit, owed and room are not copied to a release: its page shows them live from
-  `credit_snapshots`.
-- **An approval** holds for what is on the delivery as approved: `approved_content_hash` is a SHA-256, taken in SQL, of its
-  customer and its lines' goods, quantities and amounts, in any order. A DO saved again as it was keeps its approval.
-  It stands until the DO is audited, even once a raised limit lets it through.
+- **A release that waits for approval** is kept in step like any other: the read adds a delivery blocked meanwhile and
+  takes off one that no longer is. At the approval every delivery asked for must still be blocked with the contents it
+  had when it was asked for (`errors.credit_release_changed`). The customer's limit, owed and room are not copied to a
+  release: its page shows them live from `credit_snapshots`.
+- **An approval** holds for what is on each delivery as it was asked for: `approved_hashes` keeps a SHA-256 for each,
+  taken in SQL, of its customer and its lines' goods, quantities and amounts, in any order. A DO saved again as it was
+  keeps its approval. It stands until the DO is audited, even once a raised limit lets it through.
 - **A raise** also lapses when the customer needs more than was agreed, or has had its limit lowered since: `raise_from`
   follows the highest limit the read has seen since it was asked for.
-- **The outcome.** An audited delivery closes as `released` when it was audited as approved, and as `bypassed`
-  without a matching approval. Applied `released` and `bypassed` rows are permanently locked (at most one `blocked` row
-  exists per delivery). One whose approval lapsed and that is still blocked is `blocked` again and needs
-  another. One that no longer needs a release closes as `cleared`, and a deleted or voided one as
-  `withdrawn`. A previously closed DO un-audited or blocked again in Kingdee opens a new cycle row (`do:<fid>:<cycle>`).
+- **The outcome.** Each delivery ends as `released` when it was audited as approved, `bypassed` when it was audited without
+  a matching approval, `cleared` when it no longer needs a release, or `withdrawn` when it was deleted or voided. The row
+  closes as `released` once its approved deliveries are audited, as `bypassed` when one was let through without an
+  approval, and as `cleared` or `withdrawn` when none is left. `released` and `bypassed` rows are permanently locked. An
+  approval whose delivery changed lapses: the row stays `blocked` and needs another. What is still blocked when a row
+  closes, and whatever is blocked later, opens the customer's next row (`party:<code>`, then `party:<code>:2` and on).
 
 A release only requested changes nothing in Kingdee and reads **Waiting for approval**. A Commercial Manager
 approves it; when a manager asks, another manager decides.
@@ -385,9 +398,10 @@ open at a time.
 
 - **Let through once** (`one_time`): the delivery is audited and the limit stays.
 - **Raise the limit to fit** (`permanent`): the limit goes up by just enough. It is offered only where a delivery is over
-  the limit: a higher one does nothing for overdue invoices. Nobody types a limit: the request holds the limit there is
-  (`raise_from`) and the most it may become (`raise_to`): what the customer owes, the deliveries asked for, and those of
-  the customer approved before and not audited yet.
+  the limit: a higher one does nothing for overdue invoices. The request holds the limit there is (`raise_from`) and the
+  most it may become (`raise_to`): what the customer owes and the deliveries asked for, or a ceiling the requester sets
+  instead, no lower than the limit and enough for one of them. Deliveries are let through in the order of their dates as
+  far as the ceiling reaches; the rest open the next release.
 
 `directWriteCreditLimit` lets an approved release reach Kingdee, with `writeAccount` set. The connection test checks
 every right a release needs (`UPDATE` on `ICStockBill`, `ICInventory`, `SEOrderEntry`, `SEOrder`, `ICCreditObject`,
@@ -399,15 +413,15 @@ An approved release is one Kingdee transaction (`src/integration/kingdee/credit-
 customer, so two releases of a customer go one after the other:
 
 1. A DO already audited (`FStatus > 0 OR FCheckerID > 0`) changes nothing, so a release sent twice, or whose reply was
-   lost, is done once. Each audit stamps `[release:<id>]` into `t_Log.FDescription`; if the DO is un-audited before
+   lost, is done once. Each audit stamps `[release:<id>_<fid>]` into `t_Log.FDescription`; if the DO is un-audited before
    readback, retrying or asking to audit again with the same release ID is refused (`already_used`).
 2. It is refused when the DO is gone, void or changed since it was approved, is a return, is dated in a month Kingdee has
    closed, takes more than a lot holds, or would take stock locked for another order.
-3. For a raise, the limit is worked out there and then: `needed` is what the customer owes by Kingdee's formula, plus every
-   approved DO of theirs that is not audited yet and is still as approved. At or under the limit, the limit stays.
-   Over it, the limit becomes `needed`, if an approval covers that much (`raise_to`) and the limit is no lower than when
-   it was given (`raise_from`). Otherwise nothing is written, and the release asks for approval again (`more_needed`,
-   `limit_lowered`). On the card policy it writes the card, which Kingdee enforces and its users edit, and keeps an
+3. For a raise, the limit is worked out there and then: what the customer owes by Kingdee's formula, this DO, and the other
+   approved DOs of the release that are not audited yet, are still as approved and fit under `raise_to`. At or under the
+   limit, the limit stays. Over it, the limit becomes that sum, if this DO fits under `raise_to` and the limit is no lower
+   than when the raise was asked for (`raise_from`). Otherwise nothing is written, and the release asks for approval again
+   (`more_needed`, `limit_lowered`). On the card policy it writes the card, which Kingdee enforces and its users edit, and keeps an
    `ICCreditObject` row in step.
 4. The DO is audited as Kingdee's own program does it: marked audited by the connection's `approverId` (or the biller),
    each lot's stock goes down, what its order line has shipped goes up, the order closes once nothing of it is left to

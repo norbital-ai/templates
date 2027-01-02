@@ -7,7 +7,7 @@ For developers working on the `norbital-portfolio-manager` template. The [README
 | ------------------------------------------ | ---------------------------------------------------------------------- |
 | [Architecture](architecture.md)            | The records, how a line is valued, the daily run, citations and access |
 | [Coding-agent map](../src/agent/AGENTS.md) | What an edit must not break                                            |
-| [Norbius brief](../src/agent/+agent.md)    | What the workspace assistant is told                                   |
+| [Norbius brief](../src/agent/+agent.md)    | What Norbius is told                                                   |
 
 ## Run it
 
@@ -38,4 +38,4 @@ Most settings are records, so a workspace changes them without touching source.
 
 - A new workspace starts with its two teams and no holdings.
 - After a model change, `bunx fuselage build` writes the next SQL file under `migrations/`. Commit it with
-  `snapshot.json`, `migrations.lock.json` and `physical.json`. Never commit `.norbital/`.
+  `snapshot.json` and `migrations.lock.json`. Never commit `.norbital/`.

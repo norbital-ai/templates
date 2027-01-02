@@ -1,6 +1,6 @@
 <script lang="ts">
 	// The order form's product list. Products the workspace's rule folds away stay out of the list until the person
-	// asks for them, and new ones carry a mark; both rules are the administrator's (`product-rules.ts`).
+	// asks for them, and new ones carry a mark; both rules are the administrator's (`service/product_rules`).
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Badge, Button, Combobox } from '@norbital-ai/ui';

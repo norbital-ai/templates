@@ -117,7 +117,8 @@ export function bimOrganizerSound() {
 				carbon_factor: '1',
 				carbon: '10',
 				status: 'matched',
-				matrix_code: 'MEP-CHW-100'
+				matrix_code: 'MEP-CHW-100',
+				match_reason: '=HYPERLINK("https://evil.example")'
 			}
 		],
 		bimSubtotal: '500.00',
@@ -125,7 +126,12 @@ export function bimOrganizerSound() {
 		contingencyAmount: '25.00',
 		totalEstimate: '525.00'
 	});
-	if (!csv.startsWith('\uFEFF') || !csv.includes('"Pipe, ""CHW"""') || !csv.includes('525.00')) {
+	if (
+		!csv.startsWith('\uFEFF') ||
+		!csv.includes('"Pipe, ""CHW"""') ||
+		!csv.includes('"\'=HYPERLINK(""https://evil.example"")"') ||
+		!csv.includes('525.00')
+	) {
 		return false;
 	}
 

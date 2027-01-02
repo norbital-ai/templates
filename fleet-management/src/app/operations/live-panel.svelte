@@ -91,7 +91,7 @@
 							<Inline align="center" justify="between" gap="xs">
 								<Button
 									variant="ghost"
-									class="min-w-0 justify-start"
+									class="min-w-0 flex-1 justify-start"
 									aria-pressed={focused}
 									onclick={() => toggle(select_route(route))}
 								>
@@ -101,12 +101,7 @@
 									></span>
 									<span class="min-w-0 truncate">{route_label(route)}</span>
 								</Button>
-								<Inline align="center" gap="xs">
-									{#if route.eta_minutes !== null && route.status !== 'planned'}
-										<Badge variant="info" class="tabular-nums">
-											{t('app.live.overlay_eta', { minutes: route.eta_minutes })}
-										</Badge>
-									{/if}
+								<Inline align="center" gap="xs" class="shrink-0">
 									<StateBadge
 										{ctx}
 										state={route.status}
@@ -123,9 +118,16 @@
 								</Inline>
 							</Inline>
 							<Cluster align="center" justify="between" gap="xs" class="text-meta">
-								<span class="min-w-0 truncate">
-									{route.vehicle_id?.registration_no} · {route.route_number}
-								</span>
+								<Cluster align="center" gap="xs" class="min-w-0">
+									<span class="min-w-0 truncate">
+										{route.vehicle_id?.registration_no} · {route.route_number}
+									</span>
+									{#if route.eta_minutes !== null && route.status !== 'planned'}
+										<Badge variant="info" class="tabular-nums">
+											{t('app.live.overlay_eta', { minutes: route.eta_minutes })}
+										</Badge>
+									{/if}
+								</Cluster>
 								{#if own.length > 0}
 									<Button
 										variant="ghost"
@@ -148,29 +150,33 @@
 							{#if isExpanded}
 								{#each own as stop (stop.id)}
 									{@const stopFocused = selection?.id === stop.id}
-									<Inline
-										align="center"
-										justify="between"
+									<Stack
 										gap="xs"
-										class={['rounded-control', stopFocused && SELECTED]}
+										class={['rounded-control py-0.5', stopFocused && SELECTED]}
 										{@attach stopFocused ? reveal : undefined}
 									>
-										<Button
-											variant="ghost"
-											class="min-w-0 justify-start"
-											aria-pressed={stopFocused}
-											onclick={() => toggle(select_stop(stop, route))}
-										>
-											<span class="min-w-0 truncate tabular-nums">
-												{stop.stop_sequence}. {stop.consignee_name}
-											</span>
-										</Button>
-										<Inline align="center" gap="xs">
-											{#if stop.eta_minutes != null && !['delivered', 'failed'].includes(stop.status)}
-												<Badge variant="outline" class="tabular-nums">
-													{t('app.live.overlay_eta', { minutes: stop.eta_minutes })}
-												</Badge>
-											{/if}
+										<Inline align="center" justify="between" gap="xs">
+											<Button
+												variant="ghost"
+												class="min-w-0 flex-1 justify-start"
+												aria-pressed={stopFocused}
+												onclick={() => toggle(select_stop(stop, route))}
+											>
+												<span class="min-w-0 truncate tabular-nums">
+													{stop.stop_sequence}. {stop.consignee_name}
+												</span>
+											</Button>
+											<Button
+												variant="ghost"
+												size="icon"
+												class="shrink-0"
+												aria-label={t('board.open')}
+												onclick={() => ctx.open('deliveries', stop.id)}
+											>
+												<Icon name="lucide:external-link" class="size-3.5" />
+											</Button>
+										</Inline>
+										<Cluster align="center" gap="xs" class="px-2">
 											{#if stop.pod_verification_status !== 'pending'}
 												<Badge
 													variant={stop.pod_verification_status === 'verified'
@@ -188,16 +194,13 @@
 													label={t(`models.deliveries.fields.status.${stop.status}`)}
 												/>
 											{/if}
-											<Button
-												variant="ghost"
-												size="icon"
-												aria-label={t('board.open')}
-												onclick={() => ctx.open('deliveries', stop.id)}
-											>
-												<Icon name="lucide:external-link" class="size-3.5" />
-											</Button>
-										</Inline>
-									</Inline>
+											{#if stop.eta_minutes != null && !['delivered', 'failed'].includes(stop.status)}
+												<Badge variant="outline" class="tabular-nums">
+													{t('app.live.overlay_eta', { minutes: stop.eta_minutes })}
+												</Badge>
+											{/if}
+										</Cluster>
+									</Stack>
 								{/each}
 							{/if}
 						</Stack>

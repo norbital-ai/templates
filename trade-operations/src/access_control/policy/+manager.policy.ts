@@ -42,7 +42,7 @@ export default policy({
 		commission_lines: { read: true },
 		commission_overrides: { read: { history: true } },
 		parties: { read: { history: true } },
-		settlements: { read: true },
+		settlements: { read: { history: true }, update: { fields: ['archived'] } },
 		packagings: { read: true },
 		brands: { read: true },
 		brand_assignments: { read: true },

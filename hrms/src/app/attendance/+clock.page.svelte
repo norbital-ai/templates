@@ -2,7 +2,7 @@
 	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import { createKioskSession } from './kiosk_session.svelte.js';
 	import { Clock, Data, Effect, Result } from 'effect';
-	import { create_switch, watch } from '@norbital-ai/ui/behaviors';
+	import { create_clipboard, create_switch, watch } from '@norbital-ai/ui/behaviors';
 	/**
 	 * The attendance kiosk:
 	 * 1. Setup gate (when no valid `?entity=<id>` URL param is locked) configures entity, voice, and
@@ -200,6 +200,7 @@
 			manualEnabled
 		})
 	);
+	const setupUrlClipboard = create_clipboard({ text: () => setupUrlPreview });
 
 	const currentTime = $derived(
 		new Intl.DateTimeFormat(ctx.locale, { hour: '2-digit', minute: '2-digit' }).format(now)
@@ -752,19 +753,29 @@
 										{/if}
 									</Stack>
 
-									<Stack gap="sm" class="border-t pt-4">
+									<Stack gap="xs" class="border-t pt-4">
 										<p class="text-label">{ctx.t('kiosk.station_options')}</p>
-										<label for="setup-voice" class="block cursor-pointer text-sm">
-											<Inline as="span" gap="sm">
-												<Checkbox id="setup-voice" bind:checked={voiceEnabled} />
-												{ctx.t('kiosk.option_voice')}
-											</Inline>
+										<label
+											for="setup-voice"
+											class="flex min-h-11 cursor-pointer items-start gap-2.5 py-2 text-sm"
+										>
+											<Checkbox
+												id="setup-voice"
+												class="relative top-0.5 shrink-0"
+												bind:checked={voiceEnabled}
+											/>
+											<span>{ctx.t('kiosk.option_voice')}</span>
 										</label>
-										<label for="setup-manual" class="block cursor-pointer text-sm">
-											<Inline as="span" gap="sm">
-												<Checkbox id="setup-manual" bind:checked={manualEnabled} />
-												{ctx.t('kiosk.option_manual')}
-											</Inline>
+										<label
+											for="setup-manual"
+											class="flex min-h-11 cursor-pointer items-start gap-2.5 py-2 text-sm"
+										>
+											<Checkbox
+												id="setup-manual"
+												class="relative top-0.5 shrink-0"
+												bind:checked={manualEnabled}
+											/>
+											<span>{ctx.t('kiosk.option_manual')}</span>
 										</label>
 									</Stack>
 
@@ -774,7 +785,24 @@
 												<p class="text-xs font-medium text-muted-foreground">
 													{ctx.t('kiosk.persistent_url_label')}
 												</p>
-												<p class="truncate font-mono text-xs text-foreground">{setupUrlPreview}</p>
+												<Inline gap="sm" align="center" justify="between">
+													<p class="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
+														{setupUrlPreview}
+													</p>
+													<Button
+														variant="outline"
+														class="shrink-0"
+														onclick={() => setupUrlClipboard.copy()}
+													>
+														<Icon
+															name={setupUrlClipboard.copied ? 'lucide:check' : 'lucide:copy'}
+															class="size-3.5"
+														/>
+														{ctx.t(
+															setupUrlClipboard.copied ? 'kiosk.copied_url' : 'kiosk.copy_url'
+														)}
+													</Button>
+												</Inline>
 											</Stack>
 										</Surface>
 									{/if}
@@ -1046,21 +1074,21 @@
 												role="status"
 												aria-live="polite"
 											>
-												<Inline
+												<Cluster
 													align="center"
 													justify="center"
 													gap="xs"
-													class="rounded-full border px-4 py-1.5 text-sm font-medium {STATUS_TONE_CLASSES[
+													class="max-w-full rounded-2xl border px-4 py-1.5 text-center text-sm font-medium {STATUS_TONE_CLASSES[
 														status.tone
 													]}"
 												>
 													{#if status.icon === null}
-														<Spinner class="size-4" label={status.title} />
+														<Spinner class="size-4 shrink-0" label={status.title} />
 													{:else}
-														<Icon name={status.icon} class="size-4" />
+														<Icon name={status.icon} class="size-4 shrink-0" />
 													{/if}
-													<span>{status.title}</span>
-												</Inline>
+													<span class="break-words">{status.title}</span>
+												</Cluster>
 												<p class="text-xs text-muted-foreground">{status.detail}</p>
 											</Stack>
 										{/if}

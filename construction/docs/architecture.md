@@ -75,7 +75,7 @@ Dates follow the status: activating a contract stamps its signed date, paying a 
 flowchart TD
   ifc[IFC file uploaded] --> takeoff[Browser measures it and<br/>stores the takeoff and pictures]
   takeoff --> recall{Asset seen before?}
-  recall -->|yes| price[Price the quantities]
+  recall -->|yes| price[Commercial runs pricing]
   recall -->|no| sys1[System 1 picks a rate]
   sys1 -->|match| price
   sys1 -->|nothing fits| sys2[System 2 proposes a rate]
@@ -85,12 +85,12 @@ flowchart TD
 ```
 
 1. **The browser reads the model; the server never parses IFC.** A worker streams the file (up to 250 MiB), and a geometry pass measures each element, drops duplicates, merges identical assets and pictures each unique one. The result is stored on the project as `bim_takeoff` and `bim_takeoff_views`.
-2. **Storing a takeoff starts `analyze_bim_file`.** Assets already in `asset_mappings` take their remembered rate. System 1 chooses a rate for the rest from the active, in-date `item_matrix` items in the project's currency. A choice below the minimum confidence in `bim_settings` is not used: the asset stays unpriced and is flagged for a quantity surveyor.
+2. **Storing a takeoff starts `analyze_bim_file`, which classifies and checks it.** Assets already in `asset_mappings` take their remembered rate. System 1 chooses a rate for the rest from the active, in-date `item_matrix` items in the project's currency. A choice below the minimum confidence in `bim_settings` is not used: the asset stays unpriced and is flagged for a quantity surveyor.
 3. **Nothing fits?** System 2 proposes a new item. It is written through an approval that the teams holding `construction_commercial` decide, and it prices nothing until approved.
 4. **Pricing.** Each item prices on its own basis: count, length, area, volume or weight, plus waste. A `derived` item (unmodelled rebar, formwork, paint) follows another item's quantity storey by storey. Contingency is added at the end.
 5. **Checks.** Every active `sop_rules` row runs against the model and the estimate. `semantic_check` rules are judged by System 2 from the pictures.
 
-The run has two phases, `prepare` (classify, propose, check) and `cost` (price). A stored takeoff runs both. Only commercial members and administrators may start `cost` by hand; anyone who may edit the project can re-run `prepare`. A baselined estimate refuses to be repriced until it is unlocked.
+The run has two phases, `prepare` (classify, propose, check) and `cost` (price). A stored takeoff runs `prepare` only. Commercial members and administrators price it with **Re-run classification** in the **BIM** tab, which runs both for them and `prepare` alone for everyone else who may edit the project; a decision on a proposal prices an existing estimate again. A baselined estimate refuses to be repriced until it is unlocked.
 
 Project BIM lifecycle is tracked explicitly by `projects.bim_status` (`idle`, `pending_takeoff`, `analyzing`, `awaiting_review`, `ready`, `failed`), `projects.bim_revision` (matched against `cost_estimates.bim_revision`), and `projects.bim_error` (enforced non-null if and only if `bim_status === 'failed'`). Uploading another IFC file advances `bim_revision`, sets `bim_status` to `pending_takeoff`, clears the takeoff, summary and checks, and voids the estimate. Tasks keep their elements, because each is also remembered by its IFC GlobalId.
 
@@ -115,7 +115,7 @@ flowchart LR
   sync --> file[file_project_messages]
   file --> t[transcribe a voice note]
   t --> r{route}
-  r -->|project found| x[System agent updates tasks, notes,<br/>draft variations and documents]
+  r -->|project found| x[System 2 extracts task updates, notes,<br/>draft variations and documents]
   r -->|unrelated| ig[ignored]
   r -->|unsure| att[Messages needing attention]
   x -->|failed| att
@@ -123,7 +123,9 @@ flowchart LR
 
 - A connection's classifier turns filing on or off and may carry guidance. Its import start decides how far back messages are read.
 - Routing gives System 1 the message and up to 30 earlier messages of the same conversation. When it is unsure, a project named in the text, the partner's only project or the only active project decides.
-- One system agent files a whole batch. When system agents are off or over their spending limit, a single structured extraction does the same work.
+- System 2 then reads each message once, with the same earlier messages, its PDFs, pictures and text files, and the project's open tasks and contracts. It answers in a fixed form, and code writes the answer in one transaction. An id it was not given is dropped.
+- Filing runs under `construction_intake`. It can update tasks and add tasks, notes, draft variations and draft documents. It cannot change a project, an estimate, or a contract or document on file.
+- When System 2 is unavailable or a write is refused, nothing of that message is filed and it waits under **Messages needing attention** with the reason.
 - What was filed carries `source_message_id`, so a message's record lists what it changed.
 - A message is filed again when someone assigns its project, retries it under **Messages needing attention**, adds its sender as a partner, or changes the connection's classifier. A person's own decision is never overridden.
 - An extraction still unfinished after an hour is marked failed.
@@ -144,14 +146,14 @@ A project takes part in the Autodesk syncs when its Autodesk project ID is fille
 
 Policies are in [`src/access_control/policy/`](../src/access_control/policy/). The starting teams are in [`seed/public/sys_team.json`](../seed/public/sys_team.json), and an administrator edits them under **Settings → Organization → Teams**.
 
-| Policy                    | Extends                                            | Seeded team                 | Allows                                                                                                                                                                                                                                           |
-| ------------------------- | -------------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `construction_read`       | —                                                  | Client & Consultant         | Open Operations and read every record                                                                                                                                                                                                            |
-| `construction_delivery`   | `construction_read`                                | Delivery                    | Write projects, tasks, documents on file, activities, partners, site logs and messages; void an estimate by replacing the model; run the Autodesk syncs; open Configuration and connect personal WhatsApp/email                                  |
-| `construction_commercial` | `construction_read`                                | Commercial & QS             | Write contracts, commercial documents, ad-hoc costs, estimates, rates, rules, settings, report templates, partners and site logs; correct asset mappings; draft a claim; price the model; open Configuration and connect personal WhatsApp/email |
-| `construction_admin`      | `construction_delivery`, `construction_commercial` | Construction Administrators | Combines Delivery and Commercial & QS rights through `extends` under a single team policy                                                                                                                                                        |
+| Policy                    | Extends                                            | Seeded team                 | Allows                                                                                                                                                                                                                                                                            |
+| ------------------------- | -------------------------------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `construction_read`       | —                                                  | Client & Consultant         | Open Operations and read every record                                                                                                                                                                                                                                             |
+| `construction_delivery`   | `construction_read`                                | Delivery                    | Write projects, tasks, documents on file, activities, partners, site logs and messages; void an estimate by replacing the model, but write no price and none of the analysis results on a project; run the Autodesk syncs; open Configuration and connect personal WhatsApp/email |
+| `construction_commercial` | `construction_read`                                | Commercial & QS             | Write contracts, commercial documents, ad-hoc costs, estimates, rates, rules, settings, report templates, partners and site logs; correct asset mappings; draft a claim; price the model; open Configuration and connect personal WhatsApp/email                                  |
+| `construction_admin`      | `construction_delivery`, `construction_commercial` | Construction Administrators | Combines Delivery and Commercial & QS rights through `extends` under a single team policy                                                                                                                                                                                         |
 
-Each team holds one member policy. `construction_automation` (`audience: 'system'`) is the system's own: the four automations and both Autodesk syncs run under it.
+Each team holds one member policy. Two more belong to the system (`audience: 'system'`): `file_project_messages` runs under `construction_intake`, and the other three automations and both Autodesk syncs under `construction_automation`.
 
 ## Where the code is
 

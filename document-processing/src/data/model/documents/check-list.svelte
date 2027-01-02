@@ -93,32 +93,47 @@
 					<Inline
 						as="button"
 						type="button"
-						gap="md"
-						align="start"
+						gap="sm"
+						align="center"
 						justify="between"
-						class="text-meta hover:text-foreground w-full text-left"
+						class="text-meta hover:border-border hover:text-foreground active:bg-accent w-full rounded-sm border border-border/70 bg-surface-subtle/50 px-2.5 py-1.5 text-left transition-colors"
 						onclick={() => on_select_path(value.path)}
 					>
 						<span class="min-w-0 break-words">{value.section} · {value.field.title}</span>
-						<span class="text-foreground shrink-0 tabular-nums">{shown(value, ctx)}</span>
+						<Inline gap="xs" align="center" class="shrink-0">
+							<span class="text-foreground tabular-nums">{shown(value, ctx)}</span>
+							<Icon name="lucide:chevron-right" class="size-3.5 opacity-60" />
+						</Inline>
 					</Inline>
 				{/each}
 				{#if place?.quote}
-					<button
+					<Inline
+						as="button"
 						type="button"
-						class="text-meta hover:text-foreground min-w-0 text-left break-words"
+						gap="sm"
+						align="center"
+						justify="between"
+						class="text-meta hover:border-border hover:text-foreground active:bg-accent w-full min-w-0 rounded-sm border border-border/70 bg-surface-subtle/50 px-2.5 py-1.5 text-left transition-colors"
 						onclick={() => on_select(check)}
 					>
-						“{place.quote}” · {t('viewer.on_page', { page: place.page })}
-					</button>
+						<span class="min-w-0 break-words">
+							“{place.quote}” · {t('viewer.on_page', { page: place.page })}
+						</span>
+						<Icon name="lucide:chevron-right" class="size-3.5 shrink-0 opacity-60" />
+					</Inline>
 				{:else if place !== undefined}
-					<button
+					<Inline
+						as="button"
 						type="button"
-						class="text-meta hover:text-foreground text-left underline underline-offset-4"
+						gap="sm"
+						align="center"
+						justify="between"
+						class="text-meta hover:border-border hover:text-foreground active:bg-accent w-full rounded-sm border border-border/70 bg-surface-subtle/50 px-2.5 py-1.5 text-left transition-colors"
 						onclick={() => on_select(check)}
 					>
-						{t('values.show', { page: place.page })}
-					</button>
+						<span>{t('values.show', { page: place.page })}</span>
+						<Icon name="lucide:chevron-right" class="size-3.5 shrink-0 opacity-60" />
+					</Inline>
 				{/if}
 			</Stack>
 		</Inline>

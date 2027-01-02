@@ -92,6 +92,7 @@
 			id={props.id}
 			type="text"
 			inputmode="decimal"
+			enterkeyhint="next"
 			autocomplete="off"
 			aria-label={props.aria_label}
 			aria-invalid={props.invalid ? 'true' : undefined}

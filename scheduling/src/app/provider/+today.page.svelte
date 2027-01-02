@@ -125,6 +125,7 @@
 	const appointments = $derived(route.filter((a) => a.status !== 'completed'));
 	const current = $derived(appointments.find((a) => a.status === 'in_progress'));
 	const upcoming = $derived(appointments.filter((a) => a.status === 'scheduled'));
+	const focusStop = $derived(current ?? upcoming[0]);
 	const asked = $derived(upcoming.find((a) => a.shift_check === 'asked') ?? upcoming[0]);
 	const askedActive = $derived(
 		asked !== undefined &&
@@ -359,34 +360,46 @@
 	</Stack>
 {/snippet}
 
+{#snippet completeFooter()}
+	<Button variant="brand" size="lg" class="w-full" disabled={save.pending} onclick={complete}>
+		<SteadyLabel
+			text={save.pending ? t('component.loading') : t('app.provider.mark_complete')}
+			other={t('app.provider.mark_complete')}
+		/>
+	</Button>
+{/snippet}
+
 <AppShell
 	icon="lucide:sun"
-	title={provider
-		? t('app.provider.greeting', { name: provider.name })
-		: t('app.provider.today_title')}
+	title={t('app.provider.today_title')}
 	description={t('app.provider.today_description')}
 	variant="full"
 >
-	{#snippet actions()}
-		<FieldControl
-			id={`${uid}-date`}
-			label={t('app.provider.date')}
-			dense
-			{@attach ctx.ui.landmarks?.anchor('day')}
-		>
-			<TimeInput
-				{ctx}
-				id={`${uid}-date`}
-				value={selectedDay}
-				on_change={(day: string | null) =>
-					(dayOverride = day === null ? null : (PlainDate.parse(day) ?? null))}
-			/>
-		</FieldControl>
-	{/snippet}
-
 	<Scroll name="today" size="fill" inset>
 		<Center measure="reading">
 			<Stack gap="lg">
+				<Cluster justify="between" align="center" gap="sm">
+					{#if provider}
+						<h2 class="text-heading">{t('app.provider.greeting', { name: provider.name })}</h2>
+					{:else}
+						<span class="text-heading">{t('app.provider.today_title')}</span>
+					{/if}
+					<FieldControl
+						id={`${uid}-date`}
+						label={t('app.provider.date')}
+						dense
+						{@attach ctx.ui.landmarks?.anchor('day')}
+					>
+						<TimeInput
+							{ctx}
+							id={`${uid}-date`}
+							value={selectedDay}
+							on_change={(day: string | null) =>
+								(dayOverride = day === null ? null : (PlainDate.parse(day) ?? null))}
+						/>
+					</FieldControl>
+				</Cluster>
+
 				{#if failure}
 					<Alert.Root variant="destructive">
 						<Alert.Title>{failure.message}</Alert.Title>
@@ -398,19 +411,6 @@
 				{/if}
 
 				{#if provider !== undefined && loaded}
-					{#if here !== null}
-						{@render sharingLine()}
-					{:else if providerLocation.state === 'denied' || providerLocation.state === 'unavailable'}
-						<p role="alert" class="text-meta text-destructive">
-							{t('app.provider.location_error')}
-						</p>
-					{:else}
-						<p role="status" class="text-meta text-muted-foreground">
-							{providerLocation.state === 'paused'
-								? t('app.provider.sharing_paused')
-								: t('app.provider.locating')}
-						</p>
-					{/if}
 					{#if away}
 						<Surface tone="subtle" padding="md" radius="control" role="status">
 							<p class="text-label">{t('app.provider.away_today')}</p>
@@ -457,6 +457,31 @@
 						</Surface>
 					{/if}
 
+					{#if focusStop !== undefined && !away}
+						<Stack gap="sm">
+							<p class="text-overline">
+								{focusStop.status === 'in_progress'
+									? t('app.provider.in_progress_now')
+									: t('app.provider.up_next')}
+							</p>
+							{@render appointmentCard(focusStop, focusStop.id === upcoming[0]?.id)}
+						</Stack>
+					{/if}
+
+					{#if here !== null}
+						{@render sharingLine()}
+					{:else if providerLocation.state === 'denied' || providerLocation.state === 'unavailable'}
+						<p role="alert" class="text-meta text-destructive">
+							{t('app.provider.location_error')}
+						</p>
+					{:else}
+						<p role="status" class="text-meta text-muted-foreground">
+							{providerLocation.state === 'paused'
+								? t('app.provider.sharing_paused')
+								: t('app.provider.locating')}
+						</p>
+					{/if}
+
 					<Stack gap="md" {@attach ctx.ui.landmarks?.anchor('route')}>
 						<Cluster justify="between" align="center" gap="sm">
 							<h2 class="text-heading">{t('app.provider.route_title')}</h2>
@@ -490,6 +515,7 @@
 		if (!o) completing = null;
 	}}
 	title={t('app.provider.complete_title')}
+	footer={completing !== null ? completeFooter : undefined}
 >
 	{#if completing}
 		<Stack gap="md">
@@ -500,6 +526,7 @@
 				<Textarea
 					id={`${uid}-notes`}
 					rows={4}
+					enterkeyhint="done"
 					value={completing.notes}
 					oninput={(e: Event & { currentTarget: HTMLTextAreaElement }) => {
 						if (completing !== null) completing.notes = e.currentTarget.value;
@@ -507,12 +534,6 @@
 					placeholder={t('app.provider.notes_hint')}
 				/>
 			</FieldControl>
-			<Button variant="brand" size="lg" disabled={save.pending} onclick={complete}>
-				<SteadyLabel
-					text={save.pending ? t('component.loading') : t('app.provider.mark_complete')}
-					other={t('app.provider.mark_complete')}
-				/>
-			</Button>
 		</Stack>
 	{/if}
 </Sheet>

@@ -34,7 +34,7 @@ import {
 	type ViewerThreeModule
 } from './types.js';
 
-const WEB_IFC_WASM_URL = 'https://esm.sh/web-ifc@0.0.77/web-ifc.wasm';
+const WEB_IFC_WASM_URL = 'https://cdn.jsdelivr.net/npm/web-ifc@0.0.77/web-ifc.wasm';
 const SNAPSHOT_SIZE = 224;
 const SNAPSHOT_JPEG_QUALITY = 0.74;
 const MAX_WASM_SOURCE_BYTES = 250 * 1024 * 1024;
@@ -56,20 +56,17 @@ const MULTI_ANGLE_VIEWS = [
 ] as const;
 
 const loadVisualRuntime = Effect.gen(function* () {
-	const { default: processShim } = yield* Effect.tryPromise({
-		try: () => import(/* @vite-ignore */ 'https://esm.sh/node/process.mjs'),
-		catch: (cause) => new Error(`load-process-shim: ${messageOf(cause)}`)
-	});
-	yield* Effect.sync(() =>
-		Object.defineProperty(processShim, 'versions', { value: {}, configurable: true })
-	);
 	const [{ IfcAPI }, THREE] = yield* Effect.all([
 		Effect.tryPromise({
-			try: () => import(/* @vite-ignore */ 'https://esm.sh/web-ifc@0.0.77'),
+			try: () =>
+				import(/* @vite-ignore */ 'https://cdn.jsdelivr.net/npm/web-ifc@0.0.77/web-ifc-api.js'),
 			catch: (cause) => new Error(`load-web-ifc: ${messageOf(cause)}`)
 		}),
 		Effect.tryPromise({
-			try: () => import(/* @vite-ignore */ 'https://esm.sh/three@0.185.1'),
+			try: () =>
+				import(
+					/* @vite-ignore */ 'https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.min.js'
+				),
 			catch: (cause) => new Error(`load-three: ${messageOf(cause)}`)
 		})
 	]);

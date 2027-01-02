@@ -287,7 +287,7 @@
 		<Surface tone="subtle" padding="sm" radius="control">
 			<Stack gap="xs">
 				<Inline align="center" justify="between" gap="sm">
-					<Inline align="center" gap="xs">
+					<Cluster align="center" gap="xs" class="min-w-0">
 						<span class="font-mono text-micro text-muted-foreground">{line.code}</span>
 						<Badge variant="outline">
 							{line.source === 'adhoc_catalog'
@@ -297,10 +297,11 @@
 						{#if line.storey}
 							<Badge variant="default">{line.storey}</Badge>
 						{/if}
-					</Inline>
+					</Cluster>
 					<Button
 						size="icon"
 						variant="ghost"
+						class="shrink-0"
 						{disabled}
 						hint={t('priced_lines.remove_line')}
 						onclick={() => removeLine(idx)}
@@ -316,6 +317,8 @@
 					>
 						<Input
 							id={`${uid}-pl-qty-${idx}`}
+							inputmode="decimal"
+							enterkeyhint="next"
 							value={line.qty}
 							{disabled}
 							oninput={(e) => updateLine(idx, { qty: e.currentTarget.value })}
@@ -324,6 +327,8 @@
 					<FieldControl id={`${uid}-pl-rate-${idx}`} label={t('priced_lines.col_rate')}>
 						<Input
 							id={`${uid}-pl-rate-${idx}`}
+							inputmode="decimal"
+							enterkeyhint="next"
 							value={line.unit_rate}
 							{disabled}
 							oninput={(e) => updateLine(idx, { unit_rate: e.currentTarget.value })}
@@ -339,7 +344,7 @@
 
 	{#if !disabled}
 		<Cluster align="center" gap="sm">
-			<div class="min-w-64 flex-1">
+			<div class="min-w-0 flex-1 basis-48">
 				<Combobox
 					options={pickerOptions}
 					value={pickerValue}

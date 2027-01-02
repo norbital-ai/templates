@@ -258,63 +258,73 @@
 							<span class="text-sm text-muted-foreground">{t('component.loading_summary')}</span>
 						</Inline>
 					{:else}
-						<Grid minimum="compact" gap="md">
+						<Grid as="dl" minimum="compact" gap="md" data-metrics>
 							<Stack gap="xs">
-								<Inline gap="xs" align="center">
-									<Badge variant="success">{t('cashflow.side_in')}</Badge>
-									<span class="text-meta">{t('commercial.revised_contract_sum')}</span>
-								</Inline>
-								<span class="text-metric">
+								<dt>
+									<Inline gap="xs" align="center">
+										<Badge variant="success">{t('cashflow.side_in')}</Badge>
+										<span class="text-meta">{t('commercial.revised_contract_sum')}</span>
+									</Inline>
+								</dt>
+								<dd class="text-metric">
 									<Show
 										{ctx}
 										kind={money}
 										value={overview.revised_contract_sum}
 										row={{ currency: record.currency }}
 									/>
-								</span>
+								</dd>
 							</Stack>
 							<Stack gap="xs">
-								<Inline gap="xs" align="center">
-									<Badge variant="warning">{t('cashflow.side_out')}</Badge>
-									<span class="text-meta">{t('commercial.committed_subcon')}</span>
-								</Inline>
-								<span class="text-metric">
+								<dt>
+									<Inline gap="xs" align="center">
+										<Badge variant="warning">{t('cashflow.side_out')}</Badge>
+										<span class="text-meta">{t('commercial.committed_subcon')}</span>
+									</Inline>
+								</dt>
+								<dd class="text-metric">
 									<Show
 										{ctx}
 										kind={money}
 										value={overview.committed_downstream}
 										row={{ currency: record.currency }}
 									/>
-								</span>
+								</dd>
 							</Stack>
 							<Stack gap="xs">
-								<Inline gap="xs" align="center">
-									<Badge variant="outline">{t('cashflow.side_net')}</Badge>
-									<span class="text-meta">{t('cashflow.net_projected')}</span>
-								</Inline>
-								<span class="text-metric">
+								<dt>
+									<Inline gap="xs" align="center">
+										<Badge variant="outline">{t('cashflow.side_net')}</Badge>
+										<span class="text-meta">{t('cashflow.net_projected')}</span>
+									</Inline>
+								</dt>
+								<dd class="text-metric">
 									<Show
 										{ctx}
 										kind={money}
 										value={overview.net_projected_cashflow}
 										row={{ currency: record.currency }}
 									/>
-								</span>
+								</dd>
 							</Stack>
 							<Stack gap="xs">
-								<Inline gap="xs" align="center">
-									<Badge variant="outline">{t('cashflow.side_net')}</Badge>
-									<span class="text-meta">{t('commercial.projected_margin')}</span>
-								</Inline>
-								<span class="text-metric">
+								<dt>
+									<Inline gap="xs" align="center">
+										<Badge variant="outline">{t('cashflow.side_net')}</Badge>
+										<span class="text-meta">{t('commercial.projected_margin')}</span>
+									</Inline>
+								</dt>
+								<dd class="text-metric">
 									{t('commercial.margin_pct_value', { pct: overview.projected_margin_pct })}
-								</span>
+								</dd>
 							</Stack>
 							<Stack gap="xs">
-								<Inline gap="xs" align="center">
-									<span class="text-meta">{t('commercial.overall_progress')}</span>
-								</Inline>
-								<span class="text-metric">{overview.overall_progress_pct}%</span>
+								<dt>
+									<Inline gap="xs" align="center">
+										<span class="text-meta">{t('commercial.overall_progress')}</span>
+									</Inline>
+								</dt>
+								<dd class="text-metric">{overview.overall_progress_pct}%</dd>
 							</Stack>
 						</Grid>
 					{/if}

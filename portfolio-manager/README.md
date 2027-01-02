@@ -39,9 +39,9 @@ Each morning at 08:00 in the workspace time zone, or when an owner clicks **Run 
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Settings** | **Book and report** configures the singleton base currency, benchmarks, and report focus in one Save. **Subscribers** lists who receives the report. |
 
-### Norbius Assistant
+### Norbius
 
-Norbius answers book and report questions from recorded figures and cited sources, updates `research_direction` or `report_focus`, and starts fresh report runs.
+Norbius - the workspace agent - answers book and report questions from recorded figures and cited sources, updates `research_direction` or `report_focus`, and starts fresh report runs.
 
 ## Automations and feeds
 

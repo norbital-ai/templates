@@ -237,4 +237,4 @@ Request rates per policy are in `src/+workspace.ts`.
 | `src/access_control/policy/` | `operations`, `operations_automation`, `provider`, `customer`, `portal_visitor`, `dispatch_automation`, `provider_shift`, `notice_mail` |
 | `seed/public/sys_team.json`  | The two starting teams                                                                                                                  |
 | `seed/+seeder.ts`            | Names the demo's external data; none of it is in this repository                                                                        |
-| `migrations/`                | SQL history with its generated `snapshot.json`, `migrations.lock.json`, `physical.json`                                                 |
+| `migrations/`                | SQL history with its generated `snapshot.json` and `migrations.lock.json`                                                               |

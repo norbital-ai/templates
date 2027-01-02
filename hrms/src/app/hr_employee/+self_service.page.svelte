@@ -94,9 +94,9 @@
 </script>
 
 {#snippet confirmation()}
-	<span class="flex h-8 w-64 max-w-full items-center pointer-coarse:h-11">
+	<span class="flex min-h-8 min-w-0 max-w-full flex-1 items-center pointer-coarse:min-h-11">
 		{#if confirmedOn?.slice(0, 4) === year}
-			<span class="line-clamp-2 whitespace-normal leading-tight" title={lastConfirmation}>
+			<span class="whitespace-normal text-xs leading-tight text-muted-foreground">
 				{lastConfirmation}
 			</span>
 		{:else}
@@ -145,16 +145,24 @@
 										{ctx.t('annual.empty')}
 									</p>
 								{:else}
-									{#each mine as item (item.id)}
-										<a
-											class="text-sm font-medium text-primary underline underline-offset-4"
-											href={ctx.file_url(item.certificate)}
-											download
-										>
-											{item.year} · {ctx.t('annual.version')}
-											{item.version}
-										</a>
-									{/each}
+									<Stack gap="xs">
+										{#each mine as item (item.id)}
+											<a
+												class="flex min-h-11 items-center justify-between gap-2 rounded-md border border-input bg-background px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent active:bg-muted"
+												href={ctx.file_url(item.certificate)}
+												download
+											>
+												<span class="min-w-0 truncate tabular-nums">
+													{item.year} · {ctx.t('annual.version')}
+													{item.version}
+												</span>
+												<Icon
+													name="lucide:download"
+													class="size-4 shrink-0 text-muted-foreground"
+												/>
+											</a>
+										{/each}
+									</Stack>
 								{/if}
 							</Section>
 							<Section
@@ -185,10 +193,10 @@
 				justify="end"
 				aria-label={ctx.t('app.hr_employee.my_profile')}
 			>
-				<Inline gap="sm">
+				<Inline gap="sm" class="min-w-0">
 					<ProfileAvatar {ctx} name={me.name} photo={profilePhoto(me)} size="md" />
-					<Stack gap="none" size="fill">
-						<span class="text-sm font-medium">{me.name}</span>
+					<Stack gap="none" size="fill" class="min-w-0">
+						<span class="truncate text-sm font-medium">{me.name}</span>
 					</Stack>
 				</Inline>
 				<Button

@@ -14,12 +14,12 @@
 		type DateMatrixChange,
 		InputGroup,
 		notify_outcome,
+		ScopeBar,
 		Tabs,
 		TimeInput,
 		use_act
 	} from '@norbital-ai/ui';
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
-	import ReportScope from '../../lib/ui/report-scope.svelte';
 	import {
 		buildFloorMatrixXlsx,
 		FloorMatrixError,
@@ -423,37 +423,41 @@
 	onchange={handleMatrixFile}
 />
 
-{#snippet bookScope()}
-	<div class="max-w-full" {@attach ctx.ui.landmarks?.anchor('scope')}>
-		<InputGroup class="w-auto max-w-full">
-			<Combobox
-				id="price-book-group"
-				aria-label={ctx.t('component.price_book_region')}
-				options={groups}
-				value={group}
-				on_change={(value) => (chosenGroup = value)}
-				placeholder={ctx.t('models.pricing_floors.fields.group_code')}
-			/>
-			<Combobox
-				id="price-book-currency"
-				aria-label={ctx.t('models.pricing_floors.fields.currency')}
-				options={currencyOptions.map((value) => ({ value, label: value }))}
-				value={activeCurrency}
-				on_change={(value) => (chosenCurrency = currencyCode(value) ? value : null)}
-				placeholder={ctx.t('models.pricing_floors.fields.currency')}
-			/>
-			<TimeInput
-				{ctx}
-				id="price-book-month"
-				of="date"
-				precision="month"
-				value={`${month}-01`}
-				on_change={(date: string | null) => {
-					if (date !== null) chosenMonth = date.slice(0, 7);
-				}}
-			/>
-		</InputGroup>
-	</div>
+{#snippet groupControl()}
+	<Combobox
+		id="price-book-group"
+		aria-label={ctx.t('component.price_book_region')}
+		class="w-auto"
+		options={groups}
+		value={group}
+		on_change={(value) => (chosenGroup = value)}
+		placeholder={ctx.t('models.pricing_floors.fields.group_code')}
+	/>
+{/snippet}
+
+{#snippet currencyControl()}
+	<Combobox
+		id="price-book-currency"
+		aria-label={ctx.t('models.pricing_floors.fields.currency')}
+		class="w-auto"
+		options={currencyOptions.map((value) => ({ value, label: value }))}
+		value={activeCurrency}
+		on_change={(value) => (chosenCurrency = currencyCode(value) ? value : null)}
+		placeholder={ctx.t('models.pricing_floors.fields.currency')}
+	/>
+{/snippet}
+
+{#snippet monthControl()}
+	<TimeInput
+		{ctx}
+		id="price-book-month"
+		of="date"
+		precision="month"
+		value={`${month}-01`}
+		on_change={(date: string | null) => {
+			if (date !== null) chosenMonth = date.slice(0, 7);
+		}}
+	/>
 {/snippet}
 
 {#snippet floorRuleControl()}
@@ -478,18 +482,40 @@
 	</InputGroup>
 {/snippet}
 
-{#snippet floorRule()}
-	<ReportScope
-		label={ctx.t('reports.scope.filters')}
-		items={[
-			{
-				key: 'floor_rule',
-				label: ctx.t('component.price_book_floor_rule'),
-				active: false,
-				snippet: floorRuleControl
-			}
-		]}
-	/>
+{#snippet bookScopeBar()}
+	<div class="flex min-w-0 flex-1 items-center" {@attach ctx.ui.landmarks?.anchor('scope')}>
+		<ScopeBar
+			label={ctx.t('component.price_book_scope')}
+			items={[
+				{
+					key: 'group',
+					label: ctx.t('component.price_book_region'),
+					active: chosenGroup !== null && group !== defaultPair?.group,
+					snippet: groupControl
+				},
+				{
+					key: 'currency',
+					label: ctx.t('models.pricing_floors.fields.currency'),
+					active:
+						chosenCurrency !== null &&
+						activeCurrency !== (defaultPair?.currency ?? workspaceCurrency),
+					snippet: currencyControl
+				},
+				{
+					key: 'month',
+					label: ctx.t('component.price_book_month'),
+					active: month !== currentMonth,
+					snippet: monthControl
+				},
+				{
+					key: 'floor_rule',
+					label: ctx.t('component.price_book_floor_rule'),
+					active: false,
+					snippet: floorRuleControl
+				}
+			]}
+		/>
+	</div>
 {/snippet}
 
 {#snippet bookState()}
@@ -524,7 +550,7 @@
 			title: false,
 			description: ctx.t('component.price_book_help'),
 			new: create,
-			trailing: floorRule,
+			trailing: bookScopeBar,
 			actions: [
 				{
 					icon: 'lucide:download',
@@ -575,14 +601,11 @@
 
 {#snippet brands()}<BrandList {ctx} />{/snippet}
 {#snippet listing()}<ProductRules {ctx} />{/snippet}
-<!-- the region, currency and month choose a price book: they show with it only -->
-{#snippet viewScope()}{#if view === 'floors'}{@render bookScope()}{/if}{/snippet}
 
 <AppShell
 	description={ctx.t('settings.pricing.description')}
 	icon="lucide:package"
 	title={ctx.t('section.pricing')}
-	actions={viewScope}
 	variant="full"
 >
 	<Stack size="fill" gap="sm">

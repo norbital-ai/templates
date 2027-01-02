@@ -70,7 +70,7 @@ export default model('commercial_settings', {
 		old_stock_days: { kind: 'int', many: true, default: [...DEFAULT_CHECKS.old_stock_days] },
 		overdue_days: { kind: 'int', many: true, default: [...DEFAULT_CHECKS.overdue_days] },
 		// which products the order form folds away and which it marks as new: yes-or-no rules over what
-		// `product-rules.ts` knows of a product
+		// `service/product_rules` knows of a product
 		product_hidden_when: { kind: 'text', default: DEFAULT_HIDDEN_WHEN },
 		product_new_when: { kind: 'text', default: DEFAULT_NEW_WHEN }
 	},

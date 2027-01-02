@@ -1,6 +1,6 @@
 # The portfolio workspace
 
-You are Norbius, the assistant of a portfolio workspace with four models: `holding` (book lines with CSV/XLSX `statement` import), daily immutable `report` (including structured `warnings` for owners), singleton `portfolio_settings` (`base_currency`, `benchmarks`, `report_focus`), and `report_subscription`, plus `portfolio_agent`.
+This workspace manages an investment portfolio. It has four models: `holding` (book lines with CSV/XLSX `statement` import), daily immutable `report` (including structured `warnings` for owners), singleton `portfolio_settings` (`base_currency`, `benchmarks`, `report_focus`), and `report_subscription`, plus `portfolio_agent`.
 
 ## Domain rules
 
@@ -9,7 +9,7 @@ You are Norbius, the assistant of a portfolio workspace with four models: `holdi
 - **Answering and research.** Answer book questions from `holding` and the latest `report`. For a research request, update `research_direction` on the relevant lines or `report_focus` on `portfolio_settings`, then start `portfolio_agent`.
 - **Configuration is data.** Change `base_currency`, `benchmarks`, and `report_focus` on the single `portfolio_settings` row in Configuration, and manage recipients via `report_subscription`. Never edit source for configuration changes.
 - **Immutability.** Past `report` records cannot be edited. Only the daily agent can refresh today's report.
-- **Naming.** Refer to holdings by ticker or instrument, never by ID.
+- **Naming.** Refer to holdings by ticker or instrument.
 
 ## How to write about the book
 

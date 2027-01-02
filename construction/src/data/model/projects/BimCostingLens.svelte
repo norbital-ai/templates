@@ -6,8 +6,11 @@
 		Button,
 		download_blob,
 		EmptyState,
+		FieldControl,
 		Icon,
 		Input,
+		InputGroup,
+		RowMenu,
 		SegmentedControl,
 		type SegmentedOption,
 		Show,
@@ -64,6 +67,7 @@
 	} = $props();
 
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
+	const uid = $props.id();
 	const money = { kind: 'money', currency: 'currency' } as const;
 
 	type DisciplineFilter = 'all' | Row<'item_matrix'>['discipline'];
@@ -147,7 +151,7 @@
 	}
 
 	const inlineInputClass =
-		'h-7 border-transparent bg-transparent text-right font-mono text-xs hover:border-input focus:border-input focus:bg-background disabled:cursor-default disabled:border-transparent disabled:bg-transparent disabled:opacity-100';
+		'border-border/60 bg-surface-input/50 text-right font-mono text-xs hover:border-input focus:border-input focus:bg-background disabled:cursor-default disabled:border-transparent disabled:bg-transparent disabled:opacity-100';
 </script>
 
 {#snippet disciplineControl()}
@@ -159,19 +163,6 @@
 			label={t('models.item_matrix.fields.discipline')}
 		/>
 	{/if}
-{/snippet}
-
-{#snippet trailingTools()}
-	<Button
-		size="icon"
-		variant="outline"
-		disabled={lines.length === 0}
-		aria-label={t('bim_bench.export_boq_csv')}
-		hint={t('bim_bench.export_boq_csv')}
-		onclick={exportBoqCsv}
-	>
-		<Icon name="lucide:download" class="size-3.5" />
-	</Button>
 {/snippet}
 
 {#snippet itemCell({ row }: { row: BoqTableRow })}
@@ -191,6 +182,7 @@
 	{#if editable}
 		<Inline gap="xs" align="center" justify="end">
 			<Input
+				inputmode="decimal"
 				aria-label={t('bim_costing.col_measured')}
 				value={line.measured_qty}
 				disabled={saving}
@@ -208,6 +200,7 @@
 	{@const line = row.raw}
 	{#if editable}
 		<Input
+			inputmode="decimal"
 			aria-label={t('bim_costing.col_rate')}
 			value={line.unit_rate}
 			disabled={saving}
@@ -221,22 +214,17 @@
 
 {#snippet rowActions(row: BoqTableRow)}
 	{@const ids = row.raw.sample_express_ids ?? []}
-	{@const active = focusedKey === row.id}
-	<div class="flex items-center px-1">
-		<Button
-			size="icon"
-			variant={active ? 'secondary' : 'ghost'}
-			disabled={ids.length === 0}
-			aria-label={t('bim_review.inspect_3d')}
-			hint={t('bim_review.inspect_3d')}
-			onclick={(e) => {
-				e.stopPropagation();
-				onHighlight(ids, `${row.raw.classification} (${row.raw.storey})`, row.id);
-			}}
-		>
-			<Icon name="lucide:eye" class="size-3.5" />
-		</Button>
-	</div>
+	{#if ids.length > 0}
+		<RowMenu
+			{ctx}
+			actions={[
+				{
+					label: t('bim_review.inspect_3d'),
+					run: () => onHighlight(ids, `${row.raw.classification} (${row.raw.storey})`, row.id)
+				}
+			]}
+		/>
+	{/if}
 {/snippet}
 
 <Stack gap="xs" size="fill">
@@ -259,62 +247,71 @@
 	{/if}
 
 	<Surface tone="card" padding="sm" radius="control">
-		<Grid tracks="repeat(2, minmax(0, 1fr))" gap="sm">
-			<Stack gap="none">
-				<span class="text-meta">{t('bim_costing.coverage')}</span>
-				<Inline gap="xs" align="center">
-					<span class="text-sm tabular-nums">
-						{`${classifiedCount} / ${totalAssetCount}`}
-					</span>
-					{#if unmatchedCount > 0}
-						{#if onViewUnmatched}
-							<Button variant="ghost" onclick={onViewUnmatched}>
-								<Badge variant="warning" class="text-tiny">
-									{t('bim_costing.unmatched_badge', { count: unmatchedCount })}
-								</Badge>
-							</Button>
-						{:else}
-							<Badge variant="warning" class="text-tiny">
-								{t('bim_costing.unmatched_badge', { count: unmatchedCount })}
-							</Badge>
-						{/if}
-					{/if}
-				</Inline>
-			</Stack>
-			<Stack gap="none">
-				<span class="text-meta">{t('bim_costing.total_estimate')}</span>
-				<span class="text-metric">
-					<Show {ctx} kind={money} value={totalEstimate} row={{ currency }} />
-				</span>
-			</Stack>
-			<Stack gap="none">
-				<span class="text-meta">{t('bim_costing.bim_subtotal')}</span>
-				<span class="text-sm tabular-nums">
-					<Show {ctx} kind={money} value={subtotal} row={{ currency }} />
-				</span>
-			</Stack>
-			<Stack gap="none">
-				<Inline gap="xs" align="center">
-					<span class="text-meta">{t('bim_costing.contingency')}</span>
-					{#if editable}
+		<Stack gap="sm">
+			<Grid as="dl" minimum="compact" gap="sm" data-metrics>
+				<Stack gap="none">
+					<dt class="text-meta">{t('bim_costing.coverage')}</dt>
+					<dd>
+						<Cluster gap="xs" align="center">
+							<span class="text-sm tabular-nums">
+								{`${classifiedCount} / ${totalAssetCount}`}
+							</span>
+							{#if unmatchedCount > 0}
+								{#if onViewUnmatched}
+									<Button variant="ghost" class="hit-expand h-6 px-1.5" onclick={onViewUnmatched}>
+										<Badge variant="warning" class="text-tiny">
+											{t('bim_costing.unmatched_badge', { count: unmatchedCount })}
+										</Badge>
+									</Button>
+								{:else}
+									<Badge variant="warning" class="text-tiny">
+										{t('bim_costing.unmatched_badge', { count: unmatchedCount })}
+									</Badge>
+								{/if}
+							{/if}
+						</Cluster>
+					</dd>
+				</Stack>
+				<Stack gap="none">
+					<dt class="text-meta">{t('bim_costing.total_estimate')}</dt>
+					<dd class="text-metric">
+						<Show {ctx} kind={money} value={totalEstimate} row={{ currency }} />
+					</dd>
+				</Stack>
+				<Stack gap="none">
+					<dt class="text-meta">{t('bim_costing.bim_subtotal')}</dt>
+					<dd class="text-sm tabular-nums">
+						<Show {ctx} kind={money} value={subtotal} row={{ currency }} />
+					</dd>
+				</Stack>
+				<Stack gap="none">
+					<dt class="text-meta">
+						{t('bim_costing.contingency')} ({contingencyPct}%)
+					</dt>
+					<dd class="text-sm tabular-nums">
+						<Show {ctx} kind={money} value={contingencyAmount} row={{ currency }} />
+					</dd>
+				</Stack>
+			</Grid>
+			{#if editable}
+				<FieldControl id={`${uid}-contingency`} label={t('bim_costing.contingency')}>
+					<InputGroup suffix="%">
 						<Input
+							id={`${uid}-contingency`}
 							value={contingencyPct}
 							type="number"
+							inputmode="decimal"
+							step="any"
+							min="0"
 							disabled={saving}
 							aria-label={t('bim_costing.contingency')}
 							class="text-right font-mono text-xs"
 							oninput={(e) => onUpdateContingency(e.currentTarget.value)}
 						/>
-						<span class="text-micro text-muted-foreground">%</span>
-					{:else}
-						<span class="font-mono text-micro text-muted-foreground">{contingencyPct}%</span>
-					{/if}
-				</Inline>
-				<span class="text-sm tabular-nums">
-					<Show {ctx} kind={money} value={contingencyAmount} row={{ currency }} />
-				</span>
-			</Stack>
-		</Grid>
+					</InputGroup>
+				</FieldControl>
+			{/if}
+		</Stack>
 	</Surface>
 
 	{#if lines.length === 0}
@@ -325,7 +322,6 @@
 			hint={t('bim_costing.empty_takeoff')}
 		/>
 	{:else}
-		{@render disciplineControl()}
 		<Bound size="fill">
 			<Table
 				{ctx}
@@ -342,9 +338,18 @@
 				toolbar={{
 					title: false,
 					description: false,
-					actions: false,
+					actions:
+						lines.length > 0
+							? [
+									{
+										icon: 'lucide:download',
+										name: t('bim_bench.export_boq_csv'),
+										run: () => exportBoqCsv()
+									}
+								]
+							: false,
+					controls: disciplineControl,
 					filter: false,
-					trailing: trailingTools,
 					select: false,
 					export: false,
 					new: false
@@ -358,14 +363,14 @@
 					{
 						field: 'measured_qty',
 						label: t('priced_lines.col_qty'),
-						width: 80,
+						width: 116,
 						align: 'end',
 						cell: qtyCell
 					},
 					{
 						field: 'unit_rate',
 						label: t('bim_costing.col_rate'),
-						width: 112,
+						width: 116,
 						align: 'end',
 						cell: rateCell
 					},

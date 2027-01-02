@@ -339,7 +339,7 @@
 			checked={includeUnaudited}
 			on_checked_change={(checked) => (includeUnaudited = checked === true)}
 		/>
-		<Label for={`aging-unaudited-${direction}`} class="cursor-pointer whitespace-nowrap text-xs">
+		<Label for={`aging-unaudited-${direction}`} class="cursor-pointer text-xs">
 			{ctx.t('reports.aging.include_unaudited')}
 		</Label>
 	</Inline>
@@ -351,7 +351,7 @@
 			checked={includeOrders}
 			on_checked_change={(checked) => (includeOrders = checked === true)}
 		/>
-		<Label for={`aging-orders-${direction}`} class="cursor-pointer whitespace-nowrap text-xs">
+		<Label for={`aging-orders-${direction}`} class="cursor-pointer text-xs">
 			{ctx.t(`reports.aging.include_orders.${direction}`)}
 		</Label>
 	</Inline>

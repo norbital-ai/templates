@@ -4,7 +4,7 @@ import { cap, PROMPT_MAX } from '../service/ai/+service.js';
 import { editorOf } from '../service/google_doc/+service.js';
 
 /** The policy this run and its agent hold: an MCP server serves the agent only when its connection names it. */
-const POLICY = 'hq_automation';
+const POLICY = 'meeting_document_writer';
 
 /**
  * Writes a meeting's minutes into the Google Docs marked for them: its job's, else its company's own. A system agent

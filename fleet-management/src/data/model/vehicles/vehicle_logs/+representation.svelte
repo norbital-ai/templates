@@ -17,6 +17,7 @@
 		RecordForm,
 		Section,
 		SegmentedControl,
+		Textarea,
 		use_act,
 		use_record_controller
 	} from '@norbital-ai/ui';
@@ -136,7 +137,7 @@
 
 {#snippet logActions()}
 	{#if record !== null && opsCtx !== null && (record.status === 'open' || record.status === 'in_progress')}
-		<Inline gap="xs" align="center">
+		<Cluster gap="xs" align="center">
 			{#if record.status === 'open' && record.kind === 'maintenance'}
 				<Button
 					variant="outline"
@@ -154,7 +155,7 @@
 			<Button variant="outline" disabled={move.pending} onclick={() => transitionTo('waived')}>
 				{t('logs.action_waive')}
 			</Button>
-		</Inline>
+		</Cluster>
 	{/if}
 {/snippet}
 
@@ -247,8 +248,9 @@
 			</Cluster>
 			<Column span="all">
 				<FieldControl id={`${uid}-defect`} label={t('log_details.defect_notes')}>
-					<Input
+					<Textarea
 						id={`${uid}-defect`}
+						rows={3}
 						value={d?.defect_notes ?? ''}
 						disabled={field.disabled}
 						oninput={(e) =>
@@ -431,53 +433,81 @@
 	{/if}
 {/snippet}
 
+{#snippet coreFields()}
+	<Grid minimum="compact">
+		<Column span="all">
+			<Field {ctx} name="kind" editor={kindSwitcher} />
+		</Column>
+		{#if !hideVehicle}
+			<Field {ctx} name="vehicle_id" />
+		{/if}
+		<Field {ctx} name="odometer_km" />
+		{#if activeKind !== 'inspection'}
+			<Field {ctx} name="cost" />
+		{/if}
+		{#if record !== null}
+			<Field {ctx} name="status" />
+		{/if}
+		<Field {ctx} name="occurred_at" />
+		<Field {ctx} name="driver_id" />
+		<Field {ctx} name="route_id" editor={routeEditor} />
+		<Column span="all"><Field {ctx} name="summary" /></Column>
+	</Grid>
+{/snippet}
+
+{#snippet detailFields()}
+	<Grid minimum="compact">
+		<Column span="all">
+			<Field {ctx} name="details" editor={detailsEditor} />
+		</Column>
+		<Column span="all"><Field {ctx} name="attachments" /></Column>
+		<Column span="all"><Field {ctx} name="notes" /></Column>
+		{#if activeKind === 'fuel' || activeKind === 'incident'}
+			<Column span="all"><Field {ctx} name="location" /></Column>
+		{/if}
+	</Grid>
+{/snippet}
+
 <RecordForm {ctx} {view} subtitle={['kind', 'vehicle_id', 'status']} actions={logActions}>
 	<BesideEvidence
 		{ctx}
 		files={record?.attachments ?? []}
 		labels={[t('section.vehicle_log_core'), t('models.vehicle_logs.fields.attachments')]}
 	>
-		<Section
-			icon="lucide:clipboard-list"
-			first
-			name="log_core"
-			title={t('section.vehicle_log_core')}
-		>
-			<Grid minimum="compact">
-				<Column span="all">
-					<Field {ctx} name="kind" editor={kindSwitcher} />
-				</Column>
-				{#if !hideVehicle}
-					<Field {ctx} name="vehicle_id" />
-				{/if}
-				<Field {ctx} name="driver_id" />
-				<Field {ctx} name="route_id" editor={routeEditor} />
-				<Field {ctx} name="occurred_at" />
-				<Field {ctx} name="odometer_km" />
-				{#if record !== null}
-					<Field {ctx} name="status" />
-				{/if}
-				{#if activeKind !== 'inspection'}
-					<Field {ctx} name="cost" />
-				{/if}
-				<Column span="all"><Field {ctx} name="summary" /></Column>
-			</Grid>
-		</Section>
-		<Section
-			icon="lucide:sliders-horizontal"
-			name="log_details"
-			title={t('section.vehicle_log_details')}
-		>
-			<Grid minimum="compact">
-				<Column span="all">
-					<Field {ctx} name="details" editor={detailsEditor} />
-				</Column>
-				<Column span="all"><Field {ctx} name="attachments" /></Column>
-				<Column span="all"><Field {ctx} name="notes" /></Column>
-				{#if activeKind === 'fuel' || activeKind === 'incident'}
-					<Column span="all"><Field {ctx} name="location" /></Column>
-				{/if}
-			</Grid>
-		</Section>
+		{#if opsCtx === null && record !== null}
+			<Section
+				icon="lucide:sliders-horizontal"
+				first
+				name="log_details"
+				title={t('section.vehicle_log_details')}
+			>
+				{@render detailFields()}
+			</Section>
+			<Section
+				icon="lucide:clipboard-list"
+				name="log_core"
+				title={t('section.vehicle_log_core')}
+				default_open={false}
+				summary={record.summary || t(`models.vehicle_logs.fields.kind.${activeKind}`)}
+			>
+				{@render coreFields()}
+			</Section>
+		{:else}
+			<Section
+				icon="lucide:clipboard-list"
+				first
+				name="log_core"
+				title={t('section.vehicle_log_core')}
+			>
+				{@render coreFields()}
+			</Section>
+			<Section
+				icon="lucide:sliders-horizontal"
+				name="log_details"
+				title={t('section.vehicle_log_details')}
+			>
+				{@render detailFields()}
+			</Section>
+		{/if}
 	</BesideEvidence>
 </RecordForm>

@@ -211,6 +211,7 @@ export function orderUpdateRulesSound() {
 			]
 		]),
 		termsById: new Map([[settleId, 'NET30']]),
+		selectableSettlements: new Set([settleId]),
 		settlementNameById: new Map([[settleId, 'Net 30']]),
 		movedOwnerNameById: new Map([[owner2, 'Bob']]),
 		activeProducts: new Set([prodId]),
@@ -279,6 +280,7 @@ export function orderUpdateRulesSound() {
 		contacts: [],
 		profileOf: new Map(),
 		termsById: new Map(),
+		selectableSettlements: new Set(),
 		settlementNameById: new Map(),
 		movedOwnerNameById: new Map(),
 		activeProducts: new Set(),
@@ -299,6 +301,7 @@ export function orderUpdateRulesSound() {
 		contacts: [],
 		profileOf: new Map(),
 		termsById: new Map(),
+		selectableSettlements: new Set(),
 		settlementNameById: new Map(),
 		movedOwnerNameById: new Map(),
 		activeProducts: new Set(),
@@ -319,6 +322,7 @@ export function orderUpdateRulesSound() {
 		contacts: [],
 		profileOf: new Map(),
 		termsById: new Map(),
+		selectableSettlements: new Set(),
 		settlementNameById: new Map(),
 		movedOwnerNameById: new Map(),
 		activeProducts: new Set(),
@@ -350,6 +354,7 @@ export function orderUpdateRulesSound() {
 			contacts: [],
 			profileOf: new Map(),
 			termsById: new Map(),
+			selectableSettlements: new Set(),
 			settlementNameById: new Map(),
 			movedOwnerNameById: new Map(),
 			activeProducts: new Set(),
@@ -377,6 +382,7 @@ export function orderUpdateRulesSound() {
 			contacts: [],
 			profileOf: new Map(),
 			termsById: new Map(),
+			selectableSettlements: new Set(),
 			settlementNameById: new Map(),
 			movedOwnerNameById: new Map(),
 			activeProducts: new Set(),
@@ -384,7 +390,80 @@ export function orderUpdateRulesSound() {
 			resolveMapping: () => ({ kind: 'none' }),
 			newSourceKey: () => 'src-key-1'
 		});
-		return !clearWh.ok && clearWh.key === 'errors.warehouse_required' && metaOnKdNoWh.ok;
+		// Switching to an archived settlement is refused, while keeping an existing archived settlement during another edit is allowed.
+		const archivedSettleId = testId<'settlements'>('set-archived');
+		const switchToArchived = evaluateOrderUpdates({
+			changes: [
+				{
+					before: baseOrder,
+					set: { payment_terms: archivedSettleId },
+					after: { ...baseOrder, payment_terms: archivedSettleId }
+				}
+			],
+			isSystemActor: false,
+			handlers: [],
+			teams: [],
+			parties: [party],
+			byOrder,
+			groupsOf: new Map(),
+			config: { floor_rule: 'refuse' },
+			byWarehouse: new Map([[whSouth, wh1]]),
+			contacts: [],
+			profileOf: new Map(),
+			termsById: new Map([
+				[settleId, 'NET30'],
+				[archivedSettleId, 'OLD']
+			]),
+			selectableSettlements: new Set([settleId]),
+			settlementNameById: new Map([
+				[settleId, 'Net 30'],
+				[archivedSettleId, 'Old Term']
+			]),
+			movedOwnerNameById: new Map(),
+			activeProducts: new Set(),
+			floors: [],
+			resolveMapping: () => ({ kind: 'none' }),
+			newSourceKey: () => 'src-key-1'
+		});
+		const historicalArchivedOrder: OrderUpdateRow = {
+			...baseOrder,
+			payment_terms: archivedSettleId
+		};
+		const keepArchivedOnEdit = evaluateOrderUpdates({
+			changes: [
+				{
+					before: historicalArchivedOrder,
+					set: { contract_remarks: 'still valid' },
+					after: { ...historicalArchivedOrder, contract_remarks: 'still valid' }
+				}
+			],
+			isSystemActor: false,
+			handlers: [],
+			teams: [],
+			parties: [party],
+			byOrder,
+			groupsOf: new Map(),
+			config: { floor_rule: 'refuse' },
+			byWarehouse: new Map([[whSouth, wh1]]),
+			contacts: [],
+			profileOf: new Map(),
+			termsById: new Map([[archivedSettleId, 'OLD']]),
+			selectableSettlements: new Set([settleId]),
+			settlementNameById: new Map([[archivedSettleId, 'Old Term']]),
+			movedOwnerNameById: new Map(),
+			activeProducts: new Set(),
+			floors: [],
+			resolveMapping: () => ({ kind: 'none' }),
+			newSourceKey: () => 'src-key-1'
+		});
+		return (
+			!clearWh.ok &&
+			clearWh.key === 'errors.warehouse_required' &&
+			metaOnKdNoWh.ok &&
+			!switchToArchived.ok &&
+			switchToArchived.key === 'errors.payment_terms_archived' &&
+			keepArchivedOnEdit.ok
+		);
 	}
 	return false;
 }

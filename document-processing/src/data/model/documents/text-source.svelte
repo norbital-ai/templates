@@ -20,10 +20,171 @@ A Word, Excel or text file beside its values: its words or sheets on a plain pag
 		quote: string | null;
 	} = $props();
 
+	const DROP_ELEMENTS = new Set([
+		'applet',
+		'audio',
+		'base',
+		'button',
+		'embed',
+		'form',
+		'frame',
+		'frameset',
+		'head',
+		'iframe',
+		'input',
+		'link',
+		'math',
+		'meta',
+		'noscript',
+		'object',
+		'portal',
+		'script',
+		'select',
+		'source',
+		'style',
+		'svg',
+		'template',
+		'textarea',
+		'title',
+		'track',
+		'video'
+	]);
+	const ALLOWED_ELEMENTS = new Set([
+		'a',
+		'abbr',
+		'article',
+		'aside',
+		'b',
+		'blockquote',
+		'br',
+		'caption',
+		'cite',
+		'code',
+		'col',
+		'colgroup',
+		'dd',
+		'del',
+		'details',
+		'dfn',
+		'div',
+		'dl',
+		'dt',
+		'em',
+		'figcaption',
+		'figure',
+		'footer',
+		'h1',
+		'h2',
+		'h3',
+		'h4',
+		'h5',
+		'h6',
+		'header',
+		'hr',
+		'i',
+		'img',
+		'ins',
+		'kbd',
+		'li',
+		'main',
+		'mark',
+		'nav',
+		'ol',
+		'p',
+		'pre',
+		'q',
+		'rp',
+		'rt',
+		'ruby',
+		's',
+		'samp',
+		'section',
+		'small',
+		'span',
+		'strong',
+		'sub',
+		'summary',
+		'sup',
+		'table',
+		'tbody',
+		'td',
+		'tfoot',
+		'th',
+		'thead',
+		'time',
+		'tr',
+		'u',
+		'ul',
+		'var',
+		'wbr'
+	]);
+	const ALLOWED_ATTRS = new Set([
+		'alt',
+		'colspan',
+		'dir',
+		'headers',
+		'height',
+		'lang',
+		'open',
+		'reversed',
+		'rowspan',
+		'scope',
+		'start',
+		'title',
+		'width'
+	]);
+	const SAFE_DATA_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+$/i;
+	const SAFE_HREF = /^(?:https?:\/\/|mailto:|#)/i;
+
+	const sanitizeHtml = (raw: string): string => {
+		if (raw === '' || typeof DOMParser === 'undefined') return '';
+		const doc = new DOMParser().parseFromString(raw, 'text/html');
+		const cleanNode = (node: Node): Node | DocumentFragment | null => {
+			if (node.nodeType === Node.TEXT_NODE) return doc.createTextNode(node.textContent ?? '');
+			if (!(node instanceof Element)) return null;
+			const tag = node.tagName.toLowerCase();
+			if (DROP_ELEMENTS.has(tag)) return null;
+			if (!ALLOWED_ELEMENTS.has(tag)) {
+				const frag = doc.createDocumentFragment();
+				for (const child of node.childNodes) {
+					const cleaned = cleanNode(child);
+					if (cleaned !== null) frag.appendChild(cleaned);
+				}
+				return frag;
+			}
+			const out = doc.createElement(tag);
+			for (const attr of node.attributes) {
+				const name = attr.name.toLowerCase();
+				const value = attr.value.trim();
+				if (ALLOWED_ATTRS.has(name)) {
+					out.setAttribute(name, attr.value);
+				} else if (tag === 'a' && name === 'href' && SAFE_HREF.test(value)) {
+					out.setAttribute('href', value);
+					out.setAttribute('rel', 'noreferrer');
+					out.setAttribute('target', '_blank');
+				} else if (tag === 'img' && name === 'src' && SAFE_DATA_IMAGE.test(value)) {
+					out.setAttribute('src', value);
+				}
+			}
+			for (const child of node.childNodes) {
+				const cleaned = cleanNode(child);
+				if (cleaned !== null) out.appendChild(cleaned);
+			}
+			return out;
+		};
+		const container = doc.createElement('div');
+		for (const child of doc.body.childNodes) {
+			const cleaned = cleanNode(child);
+			if (cleaned !== null) container.appendChild(cleaned);
+		}
+		return container.innerHTML;
+	};
+
 	const shown = observe_once(() => ctx.run('show_source', { source }));
-	/** The file runs no script: the frame is sandboxed, and only this page reaches into it. */
+	const safeBody = $derived(sanitizeHtml(shown.current?.html ?? ''));
+	/** The file runs no script: the frame is sandboxed, CSP-locked, sanitized, and only this page reaches into it. */
 	const page = $derived(
-		`<!doctype html><meta charset="utf-8"><style>body{font:14px/1.5 system-ui,sans-serif;margin:1.5rem;color:#111;background:#fff}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:.25rem .5rem;text-align:left}[data-marked]{background:#fde68a}</style>${shown.current?.html ?? ''}`
+		`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><style>:root{color-scheme:light dark}body{font:14px/1.5 system-ui,sans-serif;margin:0.75rem;color:#181816;background:#fff;overflow-wrap:anywhere}table{display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;border-collapse:collapse}td,th{border:1px solid #d4d4d4;padding:.35rem .5rem;text-align:left}[data-marked]{background:#fde68a;color:#181816}@media(prefers-color-scheme:dark){body{color:#f7f8f8;background:#0f1011}td,th{border-color:#2a2c30}[data-marked]{background:#854d0e;color:#fef9c3}}</style>${safeBody}`
 	);
 
 	let frame = $state<HTMLIFrameElement | null>(null);
@@ -59,7 +220,7 @@ A Word, Excel or text file beside its values: its words or sheets on a plain pag
 		title={ctx.t('viewer.files')}
 		sandbox="allow-same-origin"
 		srcdoc={page}
-		class="block size-full border-0 bg-white"
+		class="block size-full border-0 bg-card"
 		onload={() => (loads += 1)}
 	></iframe>
 {/if}

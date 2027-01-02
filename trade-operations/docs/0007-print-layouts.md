@@ -1,11 +1,11 @@
 # Print layouts
 
-Orders print three documents: a sales order prints its **quotation** until it syncs to Kingdee and its
-**sales contract** after; a purchase order prints its **purchase contract**. Each has one layout per language,
+Orders print three documents: a sales order prints its **quotation** or its **sales contract**, as the person chooses; a
+purchase order prints its **purchase contract**. Each has one layout per language,
 and the order's trade chooses between them: a domestic order prints in Chinese and a foreign one in English, whatever its
 currency.
 
-In **Trade configuration → Documents**, choose **Revise** (or **Add**) beside a document and language. The
+In **Config → Documents**, choose **Revise** (or **Add**) beside a document and language. The
 revision opens as a draft with the current layout's title, body, fields and artwork; upload a UTF-8 HTML
 document in **Print layout HTML**, then set the status to **Published** and save. Its version number is the
 next for that document and language. Publishing it changes the layout that every order of that document and
@@ -19,12 +19,13 @@ contract never does. Hide missing artwork with CSS, for example `img[src=""] { d
 the limit per PNG is 512 KiB. The renderer loads neither remote URLs nor local files.
 
 Regular text and commercial table layouts use the standard renderer. The Orders table's actions menu
-has **Preview document** for one selected order and **Download PDFs** for any selection, saved as one zip.
+has **Generate contracts**, and on sales orders **Generate quotations**, for one selected order or several: one opens as a
+preview, several as a list with **Preview** for each and **Download ZIP** for all.
 Order preview and download share one PDF generated from the saved order. The browser holds the PDF for the
 life of the dialog. Fuselage creates no file record, and the converter creates no queued job or retained
 result. Uploaded layouts, artwork and signed returns remain separately managed records.
-The preview stamps a sales document whose layout has a stamp; turn off **Include company stamp**
-for a clean copy. Download PDFs stamps them.
+Sales documents whose layout has a stamp are stamped, in the preview and in the zip; turn off **Include company stamp**
+for a clean copy.
 
 Orders carry no personal signature image. Use the company stamp for the seller's artwork, and file
 customer-signed or chopped copies on the confirmed order. The `{{signature}}` placeholder renders
@@ -36,21 +37,22 @@ it does not supply a tenant's artwork or impose a separate signing workflow.
 
 ## Fields
 
-| Where                      | Fields                                                                                                                                                                                                                                   |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Document header            | `title`, `reference`, `order_title`, `party`, `party_code`, `party_address`, `party_phone`, `ordered_on`, `currency`, `currency_symbol`, `valid_until`, `owner`, `logistics_handler`                                                     |
-| Document amounts and terms | `payment_terms`, `payment_timing`, `customer_po_no`, `delivery_address`, `delivery_date`, `shipping_terms`, `packaging`, `contract_remarks`, `buyer_contact`, `buyer_mobile`, `buyer_email`, `terms`, `agreement`, `net`, `tax`, `total` |
-| Images                     | `letterhead`, `stamp`, `signature`                                                                                                                                                                                                       |
-| Inside the line block      | `line_number`, `product`, `product_code`, `product_spec`, `brand`, `brand_en`, `producing_area`, `unit`, `quantity`, `unit_price`, `discount`, `tax_rate`, `net`, `tax`, `total`                                                         |
+| Where                      | Fields                                                                                                                                                                                                                                                                     |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Document header            | `title`, `reference`, `order_title`, `party`, `party_code`, `party_address`, `party_phone`, `ordered_on`, `currency`, `currency_symbol`, `valid_until`, `owner`, `logistics_handler`                                                                                       |
+| Document amounts and terms | `payment_terms`, `payment_timing`, `payment_method`, `payment_time`, `customer_po_no`, `delivery_address`, `delivery_date`, `shipping_terms`, `packaging`, `contract_remarks`, `buyer_contact`, `buyer_mobile`, `buyer_email`, `terms`, `agreement`, `net`, `tax`, `total` |
+| Images                     | `letterhead`, `stamp`, `signature`                                                                                                                                                                                                                                         |
+| Inside the line block      | `line_number`, `product`, `product_code`, `product_spec`, `brand`, `brand_en`, `producing_area`, `unit`, `quantity`, `unit_price`, `discount`, `tax_rate`, `net`, `tax`, `total`                                                                                           |
 
-`valid_until` is the order date plus the months set in **Trade configuration → Reminders**
+`valid_until` is the order date plus the months set in **Config → Reminders**
 (**Quotations and contracts stay valid for**, 3 to start with): calendar months, never past the end of the month reached, so
 30 November plus 3 months is 28 February. No order stores or asks for it.
 
 `payment_terms` prints the settlement method's name. `payment_timing` prints `before_delivery` when that name asks for all
 the money before the goods (款到发货, a deposit with 余款发货前付清, T/T before shipment), and `after_delivery` for
 everything else, names it does not recognize included (`paymentTiming` in `src/service/period/+service.ts`, used by `src/service/order_document/+service.ts`). It is for switching clauses, not for
-reading. `shipping_terms` prints the Incoterm code (CIF). `customer_po_no` is the other side's own number for the order:
+reading. `payment_method` prints how the order is paid, such as wire transfer, and `payment_time` its payment date; each is
+empty where the order has none. `shipping_terms` prints the Incoterm code (CIF). `customer_po_no` is the other side's own number for the order:
 the buyer's (需方合同号) on a sale, the supplier's (供方订单号) on a purchase. `product_code` is the SKU's own code.
 `buyer_contact`, `buyer_mobile` and `buyer_email` are the name, phone and email of the order's contact, who is the
 supplier's on a purchase. `delivery_date` prints the order's delivery date; an order that ships in several batches prints

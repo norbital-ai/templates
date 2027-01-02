@@ -13,6 +13,7 @@
 		Icon,
 		Picker,
 		Surface,
+		Tooltip,
 		ui_text,
 		use_form
 	} from '@norbital-ai/ui';
@@ -247,6 +248,45 @@
 	const partLabel = (part: 'AM' | 'PM') =>
 		part === 'AM' ? ctx.t('component.slot_am') : ctx.t('component.slot_pm');
 	const slotKey = (date: string, part: 'AM' | 'PM') => `${date}:${part}`;
+	const canSelect = (date: string, part: 'AM' | 'PM') => {
+		const day = standing.get(date);
+		return (
+			editable &&
+			catalog !== null &&
+			day !== undefined &&
+			!day.blocked &&
+			!day.taken.some((taken) => taken === part)
+		);
+	};
+	const availableParts = (date: string): readonly ('AM' | 'PM')[] =>
+		PARTS.filter((part) => canSelect(date, part));
+	const togglePart = (date: string, part: 'AM' | 'PM') => {
+		if (!canSelect(date, part)) return;
+		const has = selected(date, part);
+		const next = has
+			? sessions.filter((row) => !(row.date === date && row.part === part))
+			: [...sessions, { date, part }];
+		putDays(next.sort((a, b) => a.date.localeCompare(b.date) || a.part.localeCompare(b.part)));
+	};
+	const toggleFullDay = (date: string) => {
+		const openParts = availableParts(date);
+		if (openParts.length === 0) return;
+		const allChosen = openParts.every((part) => selected(date, part));
+		const withoutDay = sessions.filter((row) => row.date !== date);
+		const next = allChosen
+			? withoutDay
+			: [...withoutDay, ...openParts.map((part) => ({ date, part }))];
+		putDays(next.sort((a, b) => a.date.localeCompare(b.date) || a.part.localeCompare(b.part)));
+	};
+	const selectedDates = $derived(
+		[...new Set(sessions.map((row) => row.date))].sort((a, b) => a.localeCompare(b))
+	);
+	const monthHolidays = $derived(
+		dates.flatMap((date) => {
+			const name = standing.get(date)?.holiday;
+			return name ? [{ date, name }] : [];
+		})
+	);
 	const slotGroup = create_toggle_group({
 		items: () => dates.flatMap((date) => PARTS.map((part) => slotKey(date, part))),
 		mode: 'multiple',
@@ -317,7 +357,7 @@
 	{#if editable}<p class="text-xs text-muted-foreground">
 			{ctx.t('component.half_day_hint')}
 		</p>{/if}
-	<Surface tone="card" padding="none" radius="control" class="overflow-hidden">
+	<Surface tone="card" padding="none" radius="control" class="@container overflow-hidden">
 		<Cluster justify="between" align="center" class="border-b px-3 py-2">
 			<Button
 				variant="ghost"
@@ -340,26 +380,78 @@
 		<div class="grid grid-cols-7" {...slotGroup.root_attrs()} aria-label={monthLabel}>
 			{#each dates as date, index (date)}
 				{@const day = standing.get(date)}
+				{@const amOn = selected(date, 'AM')}
+				{@const pmOn = selected(date, 'PM')}
+				{@const openParts = availableParts(date)}
+				{@const fullOn = openParts.length > 0 && openParts.every((part) => selected(date, part))}
+				{@const partialOn = (amOn || pmOn) && !fullOn}
 				<div
-					class="flex min-h-24 flex-col border-b border-r p-1 text-xs last:border-r-0"
+					class="flex min-h-14 flex-col border-b border-r p-1 text-xs last:border-r-0 @sm:min-h-24"
 					style:grid-column-start={index === 0
 						? DateTime.toPartsUtc(DateTime.makeUnsafe(date)).weekDay + 1
 						: undefined}
 					class:bg-muted={day?.off != null}
 					class:opacity-40={day?.blocked === true}
-					title={day?.holiday}
 				>
-					<span class="block text-micro tabular-nums text-muted-foreground">
-						{Number(date.slice(8))}
-					</span>
-					<div class="flex flex-1 flex-col gap-0.5 pt-1">
+					<button
+						type="button"
+						disabled={openParts.length === 0}
+						aria-pressed={amOn || pmOn}
+						aria-label={ctx.t('component.toggle_full_day', { date })}
+						onclick={() => toggleFullDay(date)}
+						class="flex min-h-11 w-full flex-1 flex-col items-center justify-center gap-0.5 rounded-md border px-1 py-1 text-xs transition-colors active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 @sm:hidden {amOn &&
+						pmOn
+							? 'border-foreground bg-foreground font-medium text-background'
+							: partialOn
+								? 'border-foreground bg-foreground/15 font-medium text-foreground'
+								: 'border-transparent text-foreground hover:bg-muted'}"
+					>
+						<span class="tabular-nums">{Number(date.slice(8))}</span>
+						{#if amOn && !pmOn}
+							<span class="text-micro leading-none">{partLabel('AM')}</span>
+						{:else if pmOn && !amOn}
+							<span class="text-micro leading-none">{partLabel('PM')}</span>
+						{:else if day?.holiday}
+							<span class="size-1.5 rounded-full bg-warning" aria-hidden="true"></span>
+						{/if}
+					</button>
+
+					<div class="hidden items-center justify-between gap-0.5 @sm:flex">
+						<button
+							type="button"
+							disabled={openParts.length === 0}
+							aria-pressed={fullOn}
+							aria-label={ctx.t('component.toggle_full_day', { date })}
+							onclick={() => toggleFullDay(date)}
+							class="inline-flex min-h-6 min-w-6 items-center justify-center rounded-sm px-1 text-micro tabular-nums transition-colors disabled:cursor-default disabled:opacity-60 {fullOn
+								? 'bg-foreground/15 font-medium text-foreground'
+								: 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
+						>
+							{Number(date.slice(8))}
+						</button>
+						{#if day?.holiday}
+							<Tooltip text={day.holiday}>
+								{#snippet trigger({ props })}
+									<button
+										{...props}
+										type="button"
+										aria-label={day.holiday}
+										class="inline-flex size-5 items-center justify-center rounded-sm text-tone-warning-text hover:bg-accent"
+									>
+										<span class="size-1.5 rounded-full bg-warning"></span>
+									</button>
+								{/snippet}
+							</Tooltip>
+						{/if}
+					</div>
+					<div class="hidden flex-1 flex-col gap-1 pt-1 @sm:flex">
 						{#each PARTS as part (part)}
 							{@const key = slotKey(date, part)}
 							<button
 								{...slotGroup.item_attrs(key)}
 								{@attach slotGroup.item(key)}
 								aria-label={ctx.t('component.slot_aria', { date, part: partLabel(part) })}
-								class="min-h-9 w-full min-w-0 flex-1 rounded-md border px-0.5 py-1 text-micro transition-colors disabled:cursor-not-allowed disabled:opacity-30 {selected(
+								class="min-h-9 w-full min-w-0 flex-1 rounded-md border px-0.5 py-1 text-micro transition-colors active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-30 {selected(
 									date,
 									part
 								)
@@ -373,6 +465,47 @@
 				</div>
 			{/each}
 		</div>
+		{#if editable && selectedDates.length > 0}
+			<div class="divide-y divide-border border-t bg-muted/20 px-3 py-1 @sm:hidden">
+				{#each selectedDates as date (date)}
+					<div class="flex items-center justify-between gap-2 py-2">
+						<span class="text-xs font-medium tabular-nums">{date}</span>
+						<div class="flex items-center gap-2">
+							{#each PARTS as part (part)}
+								<button
+									type="button"
+									disabled={!canSelect(date, part)}
+									aria-pressed={selected(date, part)}
+									aria-label={ctx.t('component.slot_aria', { date, part: partLabel(part) })}
+									onclick={() => togglePart(date, part)}
+									class="min-h-10 min-w-12 rounded-md border px-3 py-1 text-xs font-medium transition-colors active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-30 {selected(
+										date,
+										part
+									)
+										? 'border-foreground bg-foreground text-background'
+										: 'border-border bg-background text-muted-foreground hover:bg-muted'}"
+								>
+									{partLabel(part)}
+								</button>
+							{/each}
+						</div>
+					</div>
+				{/each}
+			</div>
+		{/if}
+		{#if monthHolidays.length > 0}
+			<div class="border-t bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+				<Cluster gap="sm" align="center">
+					{#each monthHolidays as holiday (holiday.date)}
+						<span class="inline-flex items-center gap-1.5">
+							<span class="size-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true"></span>
+							<span class="tabular-nums">{Number(holiday.date.slice(8))}</span>
+							<span>{holiday.name}</span>
+						</span>
+					{/each}
+				</Cluster>
+			</div>
+		{/if}
 	</Surface>
 
 	<Cluster justify="between">

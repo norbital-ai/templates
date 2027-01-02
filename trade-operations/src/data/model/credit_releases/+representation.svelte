@@ -23,7 +23,7 @@
 		type RecordAction
 	} from '@norbital-ai/ui';
 	import { watch } from '@norbital-ai/ui/behaviors';
-	import { Grid, Inline, Stack } from '@norbital-ai/ui/layout';
+	import { Cluster, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { ledgersRead, writesCredit } from '../../../integration/kingdee/ledger.js';
 	import {
 		allocateDeliverySlots,
@@ -812,8 +812,8 @@
 											id="credit-release-raise-to"
 											label={ctx.t('models.credit_releases.fields.raise_to')}
 										>
-											<Inline align="center" gap="xs">
-												<div class="min-w-0 flex-1">
+											<Cluster align="center" gap="xs">
+												<div class="min-w-44 flex-1">
 													<MoneyInput
 														{ctx}
 														id="credit-release-raise-to"
@@ -832,7 +832,7 @@
 														})}
 													</Button>
 												{/if}
-											</Inline>
+											</Cluster>
 										</FieldControl>
 									{/if}
 									<FieldControl

@@ -263,7 +263,7 @@
 {/snippet}
 
 {#snippet originBadge(manual: boolean)}
-	<Badge variant={manual ? 'default' : 'outline'}>
+	<Badge variant={manual ? 'default' : 'outline'} class="shrink-0">
 		{t(manual ? 'jobs.origin.manual' : 'jobs.origin.generated')}
 	</Badge>
 {/snippet}
@@ -278,9 +278,9 @@
 				{#each list.entries as item (item.id)}
 					<Stack gap="xs">
 						<Inline justify="between" align="start" gap="sm">
-							<Cluster gap="xs" align="center">
+							<Cluster gap="xs" align="center" class="min-w-0">
 								{#if item.badge}<Badge variant="outline">{item.badge}</Badge>{/if}
-								<span class="text-sm font-medium">{item.heading}</span>
+								<span class="min-w-0 break-words text-sm font-medium">{item.heading}</span>
 							</Cluster>
 							{@render originBadge(item.manual)}
 						</Inline>

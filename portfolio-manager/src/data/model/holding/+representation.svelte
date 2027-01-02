@@ -182,7 +182,7 @@
 						<ReadonlyMarkdown value={record.research_summary} />
 					{/if}
 					{#if (record.insights ?? []).length > 0}
-						<Stack as="ul" gap="xs" class="text-sm">
+						<Stack as="ul" gap="sm" class="text-sm">
 							{#each record.insights ?? [] as insight (insight.url)}
 								<li>
 									{#if isSafeHttpUrl(insight.url)}
@@ -190,15 +190,22 @@
 											href={insight.url}
 											target="_blank"
 											rel="noopener noreferrer"
-											class="text-brand-text underline-offset-4 hover:underline"
+											class="flex min-h-11 items-center rounded-control px-2 py-1.5 text-brand-text underline-offset-4 transition-colors hover:bg-surface-hover hover:underline active:bg-accent"
 										>
-											{insight.headline}
+											<span class="min-w-0 break-words">
+												{insight.headline}{#if insight.source_name}
+													<span class="text-meta"> · {insight.source_name}</span>
+												{/if}
+											</span>
 										</a>
 									{:else}
-										<span>{insight.headline}</span>
-									{/if}
-									{#if insight.source_name}
-										<span class="text-meta">· {insight.source_name}</span>
+										<div class="flex min-h-11 items-center px-2 py-1.5">
+											<span class="min-w-0 break-words">
+												{insight.headline}{#if insight.source_name}
+													<span class="text-meta"> · {insight.source_name}</span>
+												{/if}
+											</span>
+										</div>
 									{/if}
 								</li>
 							{/each}

@@ -3,7 +3,7 @@
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Alert, Button, FieldControl, Picker, Sheet, Table, use_act } from '@norbital-ai/ui';
-	import { Stack } from '@norbital-ai/ui/layout';
+	import { Bound, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { planCohortEnrolment } from '../../service/outreach/+service.js';
 
 	let {
@@ -75,48 +75,54 @@
 </script>
 
 <Sheet open on_open_change={(open) => !open && on_close()} title={t('cohorts.add_to_cohort')}>
-	<Stack gap="md">
-		<FieldControl id={`${uid}-cohort`} label={t('models.cohorts.singular')} required>
-			<Picker
-				{ctx}
-				of="cohorts"
-				id={`${uid}-cohort`}
-				where={{ status: { ne: 'done' } }}
-				value={cohort}
-				on_change={(next) => (cohort = next)}
-			/>
-		</FieldControl>
-		{#if error}
-			<Alert.Root variant="destructive">
-				<Alert.Title>{error.message}</Alert.Title>
-			</Alert.Root>
-		{:else if plan === undefined}
-			<p role="status" class="text-meta">{t('timeline.loading')}</p>
-		{:else}
-			<Table
-				{ctx}
-				of={rows}
-				key="cohort-enrolment"
-				controlled
-				embedded
-				toolbar={false}
-				columns={[
-					{ field: 'company', label: t('models.companies.singular'), kind: { kind: 'text' } },
-					{
-						field: 'contact',
-						label: t('models.cohort_members.fields.contact'),
-						kind: { kind: 'text' }
-					},
-					{ field: 'outcome', label: t('cohorts.lead_outcome'), kind: { kind: 'text' } }
-				]}
-			/>
+	<Bound inset>
+		<Stack gap="md">
+			<FieldControl id={`${uid}-cohort`} label={t('models.cohorts.singular')} required>
+				<Picker
+					{ctx}
+					of="cohorts"
+					id={`${uid}-cohort`}
+					where={{ status: { ne: 'done' } }}
+					value={cohort}
+					on_change={(next) => (cohort = next)}
+				/>
+			</FieldControl>
+			{#if error}
+				<Alert.Root variant="destructive">
+					<Alert.Title>{error.message}</Alert.Title>
+				</Alert.Root>
+			{:else if plan === undefined}
+				<p role="status" class="text-meta">{t('timeline.loading')}</p>
+			{:else}
+				<Table
+					{ctx}
+					of={rows}
+					key="cohort-enrolment"
+					controlled
+					embedded
+					toolbar={false}
+					columns={[
+						{ field: 'company', label: t('models.companies.singular'), kind: { kind: 'text' } },
+						{
+							field: 'contact',
+							label: t('models.cohort_members.fields.contact'),
+							kind: { kind: 'text' }
+						},
+						{ field: 'outcome', label: t('cohorts.lead_outcome'), kind: { kind: 'text' } }
+					]}
+				/>
+			{/if}
+		</Stack>
+	</Bound>
+	{#snippet footer()}
+		<Inline justify="end" class="w-full">
 			<Button
 				variant="brand"
-				disabled={cohort === null || joining.length === 0 || act.pending}
+				disabled={cohort === null || plan === undefined || joining.length === 0 || act.pending}
 				onclick={enrol}
 			>
 				{t('cohorts.enrol_count', { count: joining.length })}
 			</Button>
-		{/if}
-	</Stack>
+		</Inline>
+	{/snippet}
 </Sheet>

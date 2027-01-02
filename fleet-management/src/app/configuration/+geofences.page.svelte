@@ -1,14 +1,24 @@
 <script lang="ts">
 	import type { Id, Row } from '@norbital-ai/fuselage';
 	import type { AppPageContext, PageContext } from '@norbital-ai/fuselage/page';
-	import { Badge, Button, Map, Table, type MapOverlay, type MapRoute } from '@norbital-ai/ui';
-	import { AppShell, Split } from '@norbital-ai/ui/layout';
+	import {
+		Badge,
+		Button,
+		Icon,
+		Map,
+		Surface,
+		Table,
+		type MapOverlay,
+		type MapRoute
+	} from '@norbital-ai/ui';
+	import { AppShell, Bound, Cluster, Split, Stack } from '@norbital-ai/ui/layout';
 	import type { GeoPoint } from '../../service/geo/+service.ts';
 
 	let { ctx }: { ctx: AppPageContext<'configuration', 'geofences'> } = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
 
 	let selectedId = $state<Id<'geofences'> | null>(null);
+	let pane = $state<0 | 1>(0);
 
 	const geofencesQuery = ctx.query.geofences({
 		name: 'default',
@@ -90,16 +100,6 @@
 	}
 </script>
 
-{#snippet mapFocusControls()}
-	{#if selectedZone}
-		<Badge variant="info">{selectedZone.name}</Badge>
-		<Button variant="outline" onclick={() => ctx.open('geofences', selectedZone.id)}>
-			{t('geofences.open_zone')}
-		</Button>
-		<Button variant="ghost" onclick={() => (selectedId = null)}>{t('geofences.show_all')}</Button>
-	{/if}
-{/snippet}
-
 {#snippet geofenceTable()}
 	<Table
 		{ctx}
@@ -148,8 +148,7 @@
 		{...selectedId !== null ? { where: { id: { eq: selectedId } } } : {}}
 		toolbar={{
 			title: t('app.configuration.geofences_map_title'),
-			new: false,
-			trailing: mapFocusControls
+			new: false
 		}}
 	/>
 {/snippet}
@@ -160,15 +159,47 @@
 	title={t('app.configuration.page_geofences')}
 	description={t('app.configuration.geofences_description')}
 >
-	<Split
-		size="fill"
-		ratio="wide"
-		collapse="switch"
-		start={geofenceTable}
-		end={geofenceMap}
-		switch_labels={[
-			t('app.configuration.geofences_list_title'),
-			t('app.configuration.geofences_map_title')
-		]}
-	/>
+	<Stack gap="none" size="fill">
+		{#if selectedZone !== undefined}
+			<Bound inset class="py-1.5">
+				<Surface tone="subtle" padding="xs" radius="control">
+					<Cluster justify="between" align="center" gap="xs">
+						<Badge variant="info" class="max-w-40 truncate">{selectedZone.name}</Badge>
+						<Cluster gap="xs" align="center">
+							<Button variant="outline" onclick={() => ctx.open('geofences', selectedZone.id)}>
+								{t('geofences.open_zone')}
+							</Button>
+							<Button
+								variant="outline"
+								class="@[40rem]:hidden"
+								onclick={() => (pane = pane === 0 ? 1 : 0)}
+							>
+								<Icon name={pane === 0 ? 'lucide:map-pin' : 'lucide:list'} class="size-3.5" />
+								{pane === 0 ? t('geofences.show_on_map') : t('geofences.show_list')}
+							</Button>
+							<Button variant="ghost" onclick={() => (selectedId = null)}>
+								{t('geofences.show_all')}
+							</Button>
+						</Cluster>
+					</Cluster>
+				</Surface>
+			</Bound>
+		{/if}
+		<Split
+			bind:active={pane}
+			size="fill"
+			ratio="wide"
+			collapse="switch"
+			start={geofenceTable}
+			end={geofenceMap}
+			switch_labels={[
+				t('app.configuration.geofences_list_title'),
+				t('app.configuration.geofences_map_title')
+			]}
+			switch_badges={[
+				selectedZone !== undefined && pane === 1,
+				selectedZone !== undefined && pane === 0
+			]}
+		/>
+	</Stack>
 </AppShell>

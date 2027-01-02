@@ -952,7 +952,7 @@ export function validateCommissionRuleBatch(
 	return { row: rowOfId.get(fault.ruleId) ?? batch[0]?.row ?? 0, fault };
 }
 
-// ── Commission run reconciliation & statement settlement (former `commission-run.ts`) ──
+// ── Commission run reconciliation & statement settlement ──
 
 export type RunLine = Omit<
 	Row<'commission_lines'>,

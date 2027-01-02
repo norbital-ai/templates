@@ -261,13 +261,21 @@
 									<Inline
 										as="button"
 										type="button"
-										gap="xs"
-										align="center"
-										class="text-left"
+										gap="sm"
+										align="start"
+										justify="between"
+										class="group w-full cursor-pointer rounded-sm text-left transition-colors hover:underline active:opacity-75 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 										onclick={() => ctx.open('fx_deal', w.deal)}
 									>
-										<Icon name={w.warn ? 'lucide:triangle-alert' : 'lucide:info'} class="size-4" />
-										<span>{w.name}: {t(w.key, w.values)}</span>
+										<Icon
+											name={w.warn ? 'lucide:triangle-alert' : 'lucide:info'}
+											class="relative top-0.5 size-4 shrink-0"
+										/>
+										<span class="min-w-0 flex-1">{w.name}: {t(w.key, w.values)}</span>
+										<Icon
+											name="lucide:chevron-right"
+											class="relative top-0.5 size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
+										/>
 									</Inline>
 								</Alert.Description>
 							</Alert.Root>

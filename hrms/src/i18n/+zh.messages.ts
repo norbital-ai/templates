@@ -700,9 +700,9 @@ export default messages({
 		'在包含该日期的期间内，增加或扣减某一假期项目的天数或某一报销项目的额度。调整不可编辑或删除：如有错误，请做一笔相反的调整。',
 	'balance.date': '日期',
 	'balance.row': '假期或报销项目',
-	'balance.days': '天数，以半天为单位（负数为扣减）',
-	'balance.hours': '小时数（负数为扣减）',
-	'balance.money': '金额（负数为扣减）',
+	'balance.days': '天数（按半天计）',
+	'balance.hours': '小时数',
+	'balance.money': '金额',
 	'balance.note': '原因',
 	'balance.adjusted': '余额已调整',
 	'balance.item': '项目',
@@ -1574,5 +1574,14 @@ export default messages({
 	'automations.tax_figures.description':
 		'根据已结算工资单计算并保存各未结年度申报任务的税务数据；可重复运行。',
 	'automations.leave_days.description':
-		'休假表单在保存前询问：一次休假申请占用多少天，余额是否足够。'
+		'休假表单在保存前询问：一次休假申请占用多少天，余额是否足够。',
+	'balance.operation': '方向',
+	'balance.operation_add': '增加',
+	'balance.operation_deduct': '扣减',
+	'component.toggle_full_day': '切换全天 {date}',
+	'kiosk.copy_url': '复制链接',
+	'kiosk.copied_url': '已复制',
+	'roster.day_strip': '本月日期',
+	'roster.add_day': '登记排班',
+	'references.more_count': '另有 {count} 项'
 });

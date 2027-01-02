@@ -59,14 +59,33 @@ function withSuppressedGeometryLogs<T, E>(task: Effect.Effect<T, E>): Effect.Eff
 	);
 }
 
+function ensureBrowserProcessShim(): void {
+	const existing: unknown = Reflect.get(globalThis, 'process');
+	if (typeof existing === 'object' && existing !== null) {
+		Object.defineProperty(existing, 'versions', { value: {}, configurable: true });
+		return;
+	}
+	const processShim = {
+		env: {},
+		versions: {},
+		platform: 'browser',
+		browser: true,
+		argv: [],
+		cwd: () => '/',
+		nextTick: (fn: (...args: unknown[]) => void, ...args: unknown[]) => {
+			queueMicrotask(() => fn(...args));
+		}
+	};
+	Object.defineProperty(globalThis, 'process', {
+		value: processShim,
+		configurable: true,
+		writable: true
+	});
+}
+
 function createImporter(excludeClasses: readonly string[]) {
 	return Effect.gen(function* () {
-		const { default: processShim } = yield* Effect.tryPromise(
-			() => import(/* @vite-ignore */ 'https://esm.sh/node/process.mjs')
-		);
-		yield* Effect.sync(() =>
-			Object.defineProperty(processShim, 'versions', { value: {}, configurable: true })
-		);
+		yield* Effect.sync(ensureBrowserProcessShim);
 		const [webIfc, FRAGS] = yield* Effect.all(
 			[
 				Effect.tryPromise(() => import(/* @vite-ignore */ 'https://esm.sh/web-ifc@0.0.77')),

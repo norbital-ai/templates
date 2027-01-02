@@ -49,7 +49,7 @@
 		type RecordTab,
 		type Row
 	} from '@norbital-ai/ui';
-	import { Bound, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
+	import { Bound, Cluster, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import {
 		orderMapping,
 		orderSetup,
@@ -1456,7 +1456,7 @@
 		of="settlements"
 		id={field.id}
 		value={form.id<'settlements'>('payment_terms')}
-		where={{ active: { eq: true } }}
+		where={{ active: { eq: true }, archived: { eq: false } }}
 		disabled={field.disabled}
 		invalid={Boolean(field.error)}
 		on_change={(next) => pickPaymentTerms(form, field, next)}
@@ -1923,7 +1923,14 @@
 			has_row_detail={(row) => row.items.length > 0 || row.settledBy.length > 0}
 			collapsible_detail
 			summary={billingSummary}
-			toolbar={{ title: ctx.t('section.order_billing'), new: false }}
+			toolbar={{
+				title: ctx.t(
+					view.mode !== 'create' && view.record.direction === 'purchasing'
+						? 'section.order_purchase_invoices'
+						: 'section.order_sales_invoices'
+				),
+				new: false
+			}}
 		>
 			{#snippet empty()}
 				<ListState
@@ -2024,13 +2031,13 @@
 										pad="md"
 										aria-pressed={selected}
 										class={selected
-											? 'rounded-control border border-brand bg-brand/5 text-start transition-colors focus-visible:outline-2 focus-visible:outline-ring'
-											: 'rounded-control border border-border bg-surface-card text-start transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-ring'}
+											? 'cursor-pointer rounded-control border border-brand bg-brand/5 text-start transition-colors active:bg-accent focus-visible:outline-2 focus-visible:outline-ring'
+											: 'cursor-pointer rounded-control border border-border bg-surface-card text-start transition-colors hover:bg-surface-hover active:bg-accent focus-visible:outline-2 focus-visible:outline-ring'}
 										onclick={() => {
 											pickedOrderSource = source;
 										}}
 									>
-										<Inline as="span" align="center" gap="sm">
+										<Inline as="span" align="start" gap="sm">
 											<span
 												class={selected
 													? 'rounded-control bg-brand/15 p-2 text-brand'
@@ -2065,7 +2072,7 @@
 									as="button"
 									type="button"
 									pad="lg"
-									class="rounded-control border border-border bg-surface-card text-start transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-ring"
+									class="cursor-pointer rounded-control border border-border bg-surface-card text-start transition-colors hover:bg-surface-hover active:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
 									onclick={() => {
 										if (tradeValue(form.get('trade')).kind !== kind) form.set('trade', { kind });
 										if (createSales) form.set('order_source', pickedOrderSource);
@@ -2182,7 +2189,11 @@
 								{
 									name: 'billing',
 									icon: 'lucide:receipt',
-									title: ctx.t('section.order_billing'),
+									title: ctx.t(
+										view.mode !== 'create' && view.record.direction === 'purchasing'
+											? 'section.order_purchase_invoices'
+											: 'section.order_sales_invoices'
+									),
 									body: billingTab
 								}
 							]
@@ -2294,9 +2305,6 @@
 								>
 									{#snippet editor(field)}{@render warehouse(form, field)}{/snippet}
 								</Field>
-								<Field {ctx} name="logistics_handler" readonly={!changeable}>
-									{#snippet editor(field)}{@render logisticsPicker(form, field)}{/snippet}
-								</Field>
 								<Field
 									{ctx}
 									name="payment_terms"
@@ -2307,13 +2315,9 @@
 								>
 									{#snippet editor(field)}{@render paymentTerms(form, field)}{/snippet}
 								</Field>
-								<Field {ctx} name="payment_time" help={ctx.t('component.payment_time_help')} />
 								<Field {ctx} name="currency" readonly={!changeable} />
 								<Field {ctx} name="tax_inclusive" readonly={!changeable} />
 								<Field {ctx} name="payment_method" readonly={!changeable} />
-								{#if isSalesOrder}
-									<Field {ctx} name="order_source" readonly={!changeable} />
-								{/if}
 								<!-- a new order's type was chosen before the form, and its heading changes it -->
 								{#if view.mode !== 'create'}{@render orderTypeField(form)}{/if}
 								{#if tradeData.kind === 'foreign'}
@@ -2353,14 +2357,6 @@
 								{#if isSalesOrder && (form.get('order_source') === 'customer_po' || (Array.isArray(existingPoFiles) && existingPoFiles.length > 0))}
 									<Field {ctx} name="customer_po_files" wide />
 								{/if}
-								<Field {ctx} name="delivery_address" wide readonly={!changeable} />
-								<Field {ctx} name="contract_remarks" wide />
-								<Field
-									{ctx}
-									name="internal_memo"
-									wide
-									help={ctx.t('component.internal_memo_help')}
-								/>
 							{:else}
 								<Field
 									{ctx}
@@ -2410,6 +2406,58 @@
 							{/if}
 						</Grid>
 					</Section>
+					{#if commercial}
+						{@const rawSource = form.get('order_source')}
+						{@const secondarySummary = [
+							...(isSalesOrder && (rawSource === 'sales_contract' || rawSource === 'customer_po')
+								? [ctx.t(`models.orders.fields.order_source.${rawSource}`)]
+								: []),
+							...(typeof form.get('payment_time') === 'string' && form.get('payment_time') !== ''
+								? [
+										format({ kind: 'date' }, String(form.get('payment_time')), {
+											locale: ctx.locale
+										})
+									]
+								: []),
+							...(typeof form.get('delivery_address') === 'string' &&
+							String(form.get('delivery_address')).trim() !== ''
+								? [ctx.t('models.orders.fields.delivery_address')]
+								: []),
+							...(typeof form.get('contract_remarks') === 'string' &&
+							String(form.get('contract_remarks')).trim() !== ''
+								? [ctx.t('models.orders.fields.contract_remarks')]
+								: []),
+							...(typeof form.get('internal_memo') === 'string' &&
+							String(form.get('internal_memo')).trim() !== ''
+								? [ctx.t('models.orders.fields.internal_memo')]
+								: [])
+						].join(' · ')}
+						<Section
+							name="commercial_details"
+							icon="lucide:sliders-horizontal"
+							title={ctx.t('section.commercial_details')}
+							default_open={false}
+							{...secondarySummary ? { summary: secondarySummary } : {}}
+						>
+							<Grid gap="md" minimum="compact">
+								<Field {ctx} name="logistics_handler" readonly={!changeable}>
+									{#snippet editor(field)}{@render logisticsPicker(form, field)}{/snippet}
+								</Field>
+								<Field {ctx} name="payment_time" help={ctx.t('component.payment_time_help')} />
+								{#if isSalesOrder}
+									<Field {ctx} name="order_source" readonly={!changeable} />
+								{/if}
+								<Field {ctx} name="delivery_address" wide readonly={!changeable} />
+								<Field {ctx} name="contract_remarks" wide />
+								<Field
+									{ctx}
+									name="internal_memo"
+									wide
+									help={ctx.t('component.internal_memo_help')}
+								/>
+							</Grid>
+						</Section>
+					{/if}
 					<OrderLineBook
 						{ctx}
 						{form}
@@ -2422,8 +2470,7 @@
 						{#snippet children(book)}
 							{#snippet linesActions()}
 								{@const currentWarehouseLabel = warehouseLabelOf(form)}
-								<!-- no taller than the heading it stands on, so nothing below moves when it comes or goes -->
-								<div class="flex h-5 items-center gap-2">
+								<Cluster gap="xs" align="center">
 									{#if currentWarehouseLabel}
 										<Badge variant="outline" class="gap-1">
 											<Icon name="lucide:warehouse" class="size-3 shrink-0" />
@@ -2444,7 +2491,7 @@
 											})}
 										</Badge>
 									{/if}
-								</div>
+								</Cluster>
 							{/snippet}
 							<Section
 								name="lines"

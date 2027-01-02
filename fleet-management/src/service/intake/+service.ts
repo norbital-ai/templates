@@ -244,6 +244,7 @@ export type IntakeDeliveryRow = {
 	readonly delivery_number: string;
 	readonly do_reference: string | null;
 	readonly pod_photos: readonly FileRef[] | null;
+	readonly route_id: { readonly driver_id: Id<'drivers'> | null } | null;
 };
 
 export type PlannedPodUpdate = WriteInput<'deliveries.update'>[number];
@@ -285,6 +286,16 @@ export function planClassifiedFleetWrites(args: {
 		const senderLabel = senderLabelOf(msg, senderDriver);
 		const snippet = messageSnippet(bodyText, attachments.length);
 
+		if (senderDriver === undefined) {
+			alertCreates.push({
+				alert_type: 'delivery_exception',
+				severity: 'warning',
+				recorded_at: occurredAt,
+				summary: `Unrecognized sender for inbound ${out.category} message (from ${senderLabel}): "${snippet}". Review and file manually.`
+			});
+			continue;
+		}
+
 		if (out.category === 'pod') {
 			const targetDelivery = args.deliveries.find(
 				(d) =>
@@ -300,11 +311,21 @@ export function planClassifiedFleetWrites(args: {
 					.join(' / ');
 				const refLabel = refParts !== '' ? `, ref ${refParts}` : '';
 				alertCreates.push({
-					...(senderDriver !== undefined ? { driver_id: senderDriver.id } : {}),
+					driver_id: senderDriver.id,
 					alert_type: 'delivery_exception',
 					severity: 'warning',
 					recorded_at: occurredAt,
 					summary: `Unmatched inbound POD message (from ${senderLabel}${refLabel}): "${snippet}". Review and file manually.`
+				});
+				continue;
+			}
+			if (targetDelivery.route_id?.driver_id !== senderDriver.id) {
+				alertCreates.push({
+					driver_id: senderDriver.id,
+					alert_type: 'delivery_exception',
+					severity: 'warning',
+					recorded_at: occurredAt,
+					summary: `Unassigned driver for inbound POD on ${targetDelivery.delivery_number} (from ${senderLabel}): "${snippet}". Review and file manually.`
 				});
 				continue;
 			}
@@ -350,14 +371,14 @@ export function planClassifiedFleetWrites(args: {
 		const vehicle =
 			(out.vehicle_plate
 				? vehicleByPlate.get(out.vehicle_plate.trim().toUpperCase())
-				: undefined) ?? (senderDriver ? vehicleByDriver.get(senderDriver.id) : undefined);
+				: undefined) ?? vehicleByDriver.get(senderDriver.id);
 		if (!vehicle) {
 			const plateLabel =
 				out.vehicle_plate && out.vehicle_plate.trim() !== ''
 					? `, plate ${out.vehicle_plate.trim()}`
 					: '';
 			alertCreates.push({
-				...(senderDriver !== undefined ? { driver_id: senderDriver.id } : {}),
+				driver_id: senderDriver.id,
 				alert_type: 'delivery_exception',
 				severity: 'warning',
 				recorded_at: occurredAt,
@@ -369,9 +390,7 @@ export function planClassifiedFleetWrites(args: {
 		logCreates.push({
 			kind: out.category,
 			vehicle_id: vehicle.id,
-			...(out.category !== 'incident' && senderDriver != null
-				? { driver_id: senderDriver.id }
-				: {}),
+			...(out.category !== 'incident' ? { driver_id: senderDriver.id } : {}),
 			occurred_at: occurredAt,
 			...(out.odometer_km != null ? { odometer_km: formatDecimal(out.odometer_km, 1) } : {}),
 			summary: out.summary,

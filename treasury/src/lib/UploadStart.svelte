@@ -4,12 +4,14 @@
 	import {
 		FieldControl,
 		FileInput,
+		Form,
 		RecordShell,
 		SegmentedControl,
 		use_act,
 		type RecordSection,
 		type Value
 	} from '@norbital-ai/ui';
+	import { Stack } from '@norbital-ai/ui/layout';
 	import { Schema } from 'effect';
 
 	type Made = {
@@ -80,7 +82,6 @@
 		{of}
 		mode="create"
 		{values}
-		actions={how}
 		footer={hint}
 		create={{
 			label: t('app.upload.create'),
@@ -89,19 +90,27 @@
 			run: () => create(act, files, opened)
 		}}
 	>
-		<FieldControl id="upload-start" label={t('app.reading.document')} required>
-			<FileInput
-				{ctx}
-				id="upload-start"
-				name={field}
-				kind={many ? DOCUMENTS : DOCUMENT}
-				value={many ? [...files] : (files[0] ?? null)}
-				on_change={(next) =>
-					(files = [next].flat().flatMap((one) => (isFile(one) ? [file_ref(one)] : [])))}
-				on_pending_change={(pending) => (uploading = pending)}
-			/>
-		</FieldControl>
+		<Stack gap="md">
+			{@render how()}
+			<FieldControl id="upload-start" label={t('app.reading.document')} required>
+				<FileInput
+					{ctx}
+					id="upload-start"
+					name={field}
+					kind={many ? DOCUMENTS : DOCUMENT}
+					value={many ? [...files] : (files[0] ?? null)}
+					on_change={(next) =>
+						(files = [next].flat().flatMap((one) => (isFile(one) ? [file_ref(one)] : [])))}
+					on_pending_change={(pending) => (uploading = pending)}
+				/>
+			</FieldControl>
+		</Stack>
 	</RecordShell>
 {:else}
-	<RecordShell {ctx} {of} mode="create" {values} {sections} actions={how} />
+	<RecordShell {ctx} {of} mode="create" {values}>
+		<Stack gap="md">
+			{@render how()}
+			<Form {ctx} {of} mode="create" {values} {sections} />
+		</Stack>
+	</RecordShell>
 {/if}

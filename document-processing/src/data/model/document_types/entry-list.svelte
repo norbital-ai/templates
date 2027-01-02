@@ -10,6 +10,7 @@
 		remove,
 		empty,
 		disabled,
+		inline_remove = true,
 		entry,
 		on_change
 	}: {
@@ -19,7 +20,8 @@
 		remove: string;
 		empty: string;
 		disabled: boolean;
-		entry: Snippet<[T, (next: T) => void, number]>;
+		inline_remove?: boolean;
+		entry: Snippet<[T, (next: T) => void, number, () => void]>;
 		on_change(next: readonly T[]): void;
 	} = $props();
 </script>
@@ -27,22 +29,22 @@
 <Stack gap="md">
 	<Stack gap="none" divided>
 		{#each entries as one, index (index)}
+			{@const removeOne = () => on_change(entries.toSpliced(index, 1))}
 			<Bound pad="sm">
-				<Inline gap="sm" align="start">
-					<Bound size="fill">
-						{@render entry(one, (next) => on_change(entries.with(index, next)), index)}
-					</Bound>
-					{#if !disabled}
-						<Button
-							variant="ghost"
-							size="icon"
-							aria-label={remove}
-							onclick={() => on_change(entries.toSpliced(index, 1))}
-						>
-							<Icon name="lucide:trash-2" class="size-4" />
-						</Button>
-					{/if}
-				</Inline>
+				{#if inline_remove}
+					<Inline gap="sm" align="start">
+						<Bound size="fill">
+							{@render entry(one, (next) => on_change(entries.with(index, next)), index, removeOne)}
+						</Bound>
+						{#if !disabled}
+							<Button variant="ghost" size="icon" aria-label={remove} onclick={removeOne}>
+								<Icon name="lucide:trash-2" class="size-4" />
+							</Button>
+						{/if}
+					</Inline>
+				{:else}
+					{@render entry(one, (next) => on_change(entries.with(index, next)), index, removeOne)}
+				{/if}
 			</Bound>
 		{:else}
 			<p class="text-meta">{empty}</p>

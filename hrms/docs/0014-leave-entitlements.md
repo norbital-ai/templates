@@ -43,7 +43,7 @@ Three things write the balance and nothing else: a record's own posting (a leave
 | A child                                  | Family: a dependant, relation Child, with a date of birth                                     | Leave opened by a birth                                               |
 | Any other dated event                    | Contract: Events (the kinds the law lists; On, Leave from, Ended on, Allocated days)          | Leave the row's `opened_by` names                                     |
 | The employer                             | The company and its dated changes                                                             | Rows only a state-owned employer gives                                |
-| Work events                              | The Work events app                                                                           | Rows whose own rule reads them                                        |
+| Work events                              | Events → Work events                                                                          | Rows whose own rule reads them                                        |
 | The law                                  | Settings: the jurisdiction's leave rows and their dated changes                               | Every row                                                             |
 | HR's own days                            | The person's Ledger tab: a manual row                                                         | Adds to `entitled` beside what the sync posts; the sync never undoes  |
 
@@ -77,28 +77,35 @@ Annual, sick and hospitalisation leave count in a window: a calendar or fiscal y
 
 "Who the row is for" is its `eligibility`: gender, marital status, part-time only or full-time only, and a state-owned employer.
 
-### 3.2 Example: a newcomer's annual leave
+### 3.2 Example: a newcomer's leave
 
-Singapore's `ANNUAL_LEAVE` counts in service years from the hire day, needs 3 months to qualify, gives 7 days in the first year by completed months, then 8, 9, 10 up to 14 by year of service, is for full-timers, and carries one window. Hired on 5 March 2026:
+Two of Singapore's rows, both for full-timers, each by a rule of its own:
+
+- `ANNUAL_LEAVE` counts in service years from the hire day and gives each year whole as it opens: 7 days in the first, then 8, 9, 10 up to 14. It carries one window. An employment that ends inside a year gets that year's share by completed months, and nothing under 3 months of service.
+- `SICK_LEAVE` counts in calendar years: 5 days from 3 months of service, 8 from 4, 11 from 5 and 14 from 6.
+
+Hired on 5 March 2026:
 
 ```text
-  day          months served   entitled   does the sync wake for this row?
-  2026-03-05        0              0
-  2026-06-04        3              2      yes   7 x 3/12 = 1.75 -> 2
-  2026-07-04        4              2      no    2.33 -> 2: nothing moves, nothing runs
-  2026-08-04        5              3      yes
-  2026-09-04        6              4      yes   3.5 -> 4
-  2026-10-04        7              4      no
-  2026-11-04        8              5      yes
-  2026-12-04        9              5      no
-  2027-01-04       10              6      yes
-  2027-02-04       11              6      no
-  2027-03-04       12              7      yes   the first year's last day counts as served
-  2027-03-05    new service year SG.S.2027-03-05: 8 days, plus what carries
-  2028-03-05    new service year: 9 days
+  day          ANNUAL_LEAVE   SICK_LEAVE   what the sync wakes for
+  2026-03-05        7              0       the first sync
+  2026-06-05        7              5       3 months of service
+  2026-07-05        7              8       4 months
+  2026-08-05        7             11       5 months
+  2026-09-05        7             14       6 months; then nothing moves until the year turns
+  2027-01-01        7             14       new calendar year SG.Y.2027-01-01 for sick leave
+  2027-03-05        8             14       new service year SG.S.2027-03-05: 8 days, plus what carries
+  2028-03-05        9             14       new service year: 9 days
+
+  if they leave instead, annual leave on the last day:
+  2026-05-20        0       2 months served, under 3
+  2026-08-31        3       5 months: 7 x 5/12 = 2.92 -> 3
+  2026-09-04        4       6 months, the last day counted: 3.5 -> 4
 ```
 
-In the first-year share a month counts as served on the day before its anniversary, because that day is worked; a band, and a row that counts plain months of service such as sick leave, moves on the anniversary itself. The wake column is this row alone: the person's other rows (sick leave by months of service) add days of their own.
+A month counts as served on the day before its anniversary where a year is shared out by completed months, because that day is worked. A band, and a row that counts plain months of service such as sick leave, moves on the anniversary itself. Days taken beyond a leaver's share are taken back by the last payslip.
+
+A law whose rule gives the first year a month at a time says `proration: COMPLETED_MONTHS` and needs no rule of its own (section 3.1).
 
 ### 3.3 A new window: what carries
 
@@ -204,12 +211,12 @@ A leave row's `lookup` holds its rule:
 | When                                                                                   | Who is synced |
 | -------------------------------------------------------------------------------------- | ------------- |
 | A stint or a dependant is written; a terms or parameters row in force today is written | That person   |
-| A terms or parameters row dated ahead: as its day begins                               | Everyone      |
+| A terms or parameters row dated ahead: as its day begins                               | That person   |
 | The profile's date of birth or gender, or "Leave counted from", changes                | That person   |
 | A leave day or manual row is dated in a window that began a year or more ago           | That person   |
 | A work event, a change of law or a company change is written, or its day begins        | Everyone      |
-| A statutory finding is confirmed or rejected                                           | Everyone      |
-| A payroll run is closed                                                                | Those it paid |
+| A statutory finding whose change is in force is confirmed, or taken out again          | Everyone      |
+| A payroll run is closed or reopened                                                    | Those it paid |
 | The first day a person's answer would differ (the look-ahead wake)                     | Their batch   |
 | 1 January                                                                              | Everyone      |
 | HR starts the `ledger` automation by hand                                              | Everyone      |
@@ -232,17 +239,17 @@ A figure moves with the passing of days by rules no one can list ahead: a month 
      |      367 days ahead, so every yearly window turn is in reach
      v
   their rows next move on:  SICK_LEAVE 2026-06-05 (0 -> 5 days)
-                            ANNUAL_LEAVE 2026-08-04 (2 -> 3 days)
+                            ANNUAL_LEAVE 2027-03-05 (7 -> 8 days, a new service year)
   the earliest change in this small workspace falls on 2026-06-05
      |
      v
-  ctx.schedule('ledger', {}, { at: { day: 2026-06-05, time: '00:00' }, key: 'ledger:next' })
+  ctx.schedule('ledger', {}, { at: { day: 2026-06-05 }, key: 'ledger:next' })
      ... nothing runs on the days between ...
   2026-06-05 00:00 local: the sync runs for everyone, posts what moved,
                           and looks ahead again (next: 2026-07-05)
 ```
 
-The workspace keeps Singapore time (`src/+workspace.ts`), so "today" and the wake turn at midnight in Singapore, which is also midnight in Malaysia, the Philippines, China and Taiwan, 23:00 the evening before in western Indonesia, Thailand and Vietnam, and 01:00 in Japan. A full scan schedules groups of up to 40 people. Each group has one timer for its earliest change and schedules its own next check. A targeted update can bring forward a full scan. A new scan replaces the groups by position. This keeps a calendar change from repeatedly starting another round of jobs for everyone.
+The workspace keeps Singapore time (`src/+workspace.ts`), so "today" and the wake turn at midnight in Singapore, which is also midnight in Malaysia, the Philippines, China and Taiwan, 23:00 the evening before in western Indonesia, Thailand and Vietnam, and 01:00 in Japan. A workforce of more than 40 people is synced in groups of up to 40, each a run of its own. Each group has one timer for its earliest change (`ledger:next:<n>`) and schedules its own next check. A targeted update can bring forward a full scan. A new scan replaces the groups by position. This keeps a calendar change from repeatedly starting another round of jobs for everyone.
 
 ### 4.3 One sync, step by step
 
@@ -274,11 +281,13 @@ The workspace keeps Singapore time (`src/+workspace.ts`), so "today" and the wak
 
 The leave form checks nothing itself. It asks the server (the `leave_days` call), which runs the leave entry's own checks on the entry's own read and answers what the request takes, what is left before and after it, and the refusal in the save's words. So the form shows a refusal before Save, and the save cannot be talked past it. The same call tells the form what leave is on offer and, for each day of the month shown, whether it is a rest day or a holiday, whether leave may fall on it and which halves other leave covers. It writes nothing.
 
-A person may ask about their own leave. So may whoever already reads all of that company's leave: an administrator, an HR Manager or an L1 Manager for every company, an HR controller for non-confidential companies, an Entity HR Controller for the companies assigned to them. Nobody else is answered.
+A holder of `requester` may ask about their own leave. So may whoever already reads all of that company's leave: an administrator, an HR Manager or an L1 Manager for every company, an HR controller for non-confidential companies, an Entity HR Controller for the companies assigned to them. Nobody else is answered.
 
 ```text
   a leave request, in half days
      |
+     +-- a rest day or a holiday of theirs?                    -> refused
+     |     (a row counted in calendar days takes every day)
      +-- a half day other leave already covers?                -> refused
      +-- add up the half days per window drawn on:
      |     this request
@@ -301,6 +310,9 @@ A person may ask about their own leave. So may whoever already reads all of that
                                             opens)
                                             "<CODE>: the leave year of <day> holds <n>
                                              by that day, and <m> are asked of it."
+                                            (of a year not opened yet it adds: "Days
+                                             carried into it can be booked once it
+                                             opens.")
 
   "asked" is what is taken of the year up to that day. Days booked later in
   the year do not count against it; each is judged again on its own day, so
@@ -309,34 +321,34 @@ A person may ask about their own leave. So may whoever already reads all of that
 
 Passing, the entry's own write posts its days as `used` (for a request held for approval, in the approving decision's write).
 
-A newcomer hired 2 November 2026 under Singapore's law. Their first year earns 7 days by completed months (section 3.2), so it holds 2 by February, 4 by May and 5 by July:
+A newcomer hired 2 November 2026 under Singapore's law plans an operation in March. Their sick leave grows by the month of service (section 3.2): 5 days by 2 February 2027, 8 by 2 March, 11 by 2 April and 14 by 2 May.
 
 ```text
-  on 2026-12-06, nothing earned yet
-    book 2027-07-12 .. 07-16 (5 days)   holds 5 by 07-16; 5 asked                 ok
-    book 2027-07-19 (one more)          holds 5 by 07-19; 6 asked                 refused:
-      "ANNUAL_LEAVE: the leave year of 2027-07-19 holds 5 by that day, and 6 are
+  on 2027-01-10, nothing earned yet
+    book 2027-03-08 .. 03-12 (5 days)   holds 8 by 03-12; 5 asked                 ok
+    book 2027-03-15 .. 03-18 (4 more)   holds 8 by 03-18; 9 asked                 refused:
+      "SICK_LEAVE: the leave year of 2027-03-18 holds 8 by that day, and 9 are
        asked of it."
 
-  on 2027-02-01, 2 earned, the 5 July days booked
-    book 2027-03-01                     holds 2 by 03-01; 1 asked                 ok there,
-                                        but July: holds 5 by 07-16; 6 asked       refused:
-      "ANNUAL_LEAVE: the leave year of 2027-07-16 holds 5 by that day, and 6 are
+  on 2027-02-10, 5 earned, the 5 March days booked
+    book 2027-02-16 .. 02-19 (4 days)   holds 5 by 02-19; 4 asked                 ok there,
+                                        but March: holds 8 by 03-12; 9 asked      refused:
+      "SICK_LEAVE: the leave year of 2027-03-12 holds 8 by that day, and 9 are
        asked of it."
 
-  their balance, SG.S.2026-11-02:
-    2027-02-01   entitled 2   used 5   left -3    days booked ahead, not yet earned
-    2027-05-01   entitled 4   used 5   left -1
-    2027-07-01   entitled 5   used 5   left  0    no day is taken before it is earned
+  their balance, SG.Y.2027-01-01:
+    2027-01-10   entitled 0   used 5   left -5    days booked ahead, not yet earned
+    2027-02-02   entitled 5   used 5   left  0
+    2027-03-02   entitled 8   used 5   left  3    no day is taken before it is earned
 ```
 
-Days booked ahead count as `used` at once, so a first year can show less than nothing left until they are earned.
+Days booked ahead count as `used` at once, so a row that grows by the month can show less than nothing left until they are earned.
 
 A change that would take a fact from under leave already taken is refused: deleting the child or moving the birth date of a birth whose leave is in use ("days taken stand on a fact this change removes or moves. Where only its date moved, give the old date as Leave from.").
 
 ## 6. Checking a balance
 
-The person's balance reads `employee_balance` as stored: one line per leave and claim row, the window in force today first and earlier windows under History. `left` is `entitled + carried - used`, added up on the page and never stored. No figure is worked out when the page opens: it shows what the last sync and postings left.
+The person's balance reads `employee_balance` as stored: one line per leave and claim row, the window in force today first and the older ones under **Earlier windows**. `left` is `entitled + carried - used`, added up on the page and never stored. No figure is worked out when the page opens: it shows what the last sync and postings left.
 
 Requests waiting for approval are not on the balance; the check in section 5 counts them.
 
@@ -372,37 +384,26 @@ The figure can change in only five ways, and each has its answer:
 
 And whatever ran before, a sync leaves the balance at what the rules say today: it posts the difference between what is owed and what it has posted, so a missed or repeated sync is put right by the next one, and a repeat writes nothing.
 
-Workspace verification runs `fuselage check` (schema history, SQL/policy `EXPLAIN` plans, rules, types) and `fuselage verify` (compiled manifest laws plus direct-import TLA+ specs under `src/service/`):
-
-| Spec under `src/service/`                                        | What it proves                                                                                                               |
-| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `dated/+verify.tla.ts`                                           | Dated change folding (`inForce`), patch round-trips (`patchOf`), "always so" correction ownership (`corrected`), date ranges |
-| `law_fold/+verify.tla.ts`                                        | Jurisdiction law folding (`lawsOf`), standing changes, finding activation, and save write planning                           |
-| `contracts/+verify.tla.ts`, `contract_categories/+verify.tla.ts` | Shared law block/rounding contracts, lookup flattening, and law-derived contract category precedence                         |
-| `deduction_cap/+verify.tla.ts`                                   | Statutory monthly deduction cap parsing, exempt codes, raised caps, and first-breach refusal checks                          |
-| `foundation/+verify.tla.ts`                                      | Deterministic calendar math (`addDays`, `addMonths`), value coercion, and record-shaping helpers                             |
-| `hr_access/+verify.tla.ts`, `policy_grants/+verify.tla.ts`       | HR scope hierarchy, ancestor chain walks, manager approval gates, fail-closed company scoping, and closed-month roster gates |
-| `workbook_rows/+verify.tla.ts`, `payroll_export/+verify.tla.ts`  | Spreadsheet catalogue code normalization, fixed-width bank export safety, and biometric avatar privacy gating                |
-| `face_enrollment/+verify.tla.ts`, `+flow.verify.tla.ts`          | Forward-only enrollment state machine, capture monotonicity, vector alignment, and template bank curation                    |
+`fuselage verify` proves what the figures stand on, each in its spec under `src/service/`: the fold of dated rows (`dated/+verify.tla.ts`), the law on a day (`law_fold/+verify.tla.ts`), calendar arithmetic (`foundation/+verify.tla.ts`) and who decides a request (`policy_grants/+verify.tla.ts`). The leave arithmetic itself (`entitlement.ts`, `posting_plans.ts`, `guards.ts`) lives with its model and has no spec. Every spec is listed in [corrections and integrity](0007-corrections-and-integrity.md#14-how-it-is-verified).
 
 ## 8. Why it is cheap
 
-| Work                 | What it costs                                                                                                                                                               |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Checking a balance   | One stored row per person; `left` is a sum                                                                                                                                  |
-| Booking leave        | One batched read of the people's stints, balances, laws and entries; the rule is plain code; no sync                                                                        |
-| A fact written       | One sync, for that person (for everyone after a law or company change)                                                                                                      |
-| A day nothing moves  | Nothing runs                                                                                                                                                                |
-| A day a figure moves | A sync for each affected group as the day begins                                                                                                                            |
-| One sync             | Up to 40 people per job. Each job reads each company and law once and writes only differences.                                                                              |
-| The look-ahead       | In memory, from what the sync already read; the law's next change found by halving (about nine looks in a year); each person asked only up to the earliest day found so far |
+| Work                 | What it costs                                                                                                                                      |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Checking a balance   | One stored row per person; `left` is a sum                                                                                                         |
+| Booking leave        | One batched read of the people's stints, balances, laws and entries; the rule is plain code; no sync                                               |
+| A fact written       | One sync, for that person (for everyone after a law or company change)                                                                             |
+| A day nothing moves  | Nothing runs                                                                                                                                       |
+| A day a figure moves | A sync for each affected group as the day begins                                                                                                   |
+| One sync             | Up to 40 people per job. Each job reads each company and law once and writes only differences.                                                     |
+| The look-ahead       | In memory, from what the sync already read; known changes are read off their own dates; each person asked only up to the earliest day found so far |
 
 ## 9. What is not exact yet
 
 - **A day turns at midnight in Singapore.** In Jakarta, Bangkok and Ho Chi Minh City the balance and the leave check read the next day from 23:00, and in Tokyo the day before until 01:00: a figure that moves on a person's anniversary moves within an hour of their own midnight.
 - **Seconds after a save.** A fact's sync runs in the background just after the write; until it has, the balance shows the old figure, and a request is judged against it.
 - **A sync that keeps failing.** The balance stays as last posted and a task says so.
-- **Days booked ahead count as used at once**, so a first year earned by the month can show less than nothing left until the booked days are earned (the example in section 5). No day is taken before it is earned.
+- **Days booked ahead count as used at once**, so a row that grows by the month can show less than nothing left until the booked days are earned (the example in section 5). No day is taken before it is earned.
 - **Days ahead assume today's facts.** A day ahead is judged by the rule with the person's facts as they stand, with the law and terms dated ahead included. A fact recorded later (a move to part-time) does not undo days already booked; the balance then shows what is short.
 - **An event of a kind the law does not list** raises a task; the write is not refused.
 - **Japan's postnatal, paternity and family care leave** have no limit: the statutory length is in calendar days and an entry holds working days, so the row's description says it and HR checks it. Prenatal leave is held to its window by `JP_PRENATAL_WINDOW`.

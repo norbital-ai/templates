@@ -6,7 +6,7 @@ const validReviewLink = (value: string | null | undefined) =>
 		value
 	);
 
-/** Singleton scheduling and dispatch rules. Missing row falls back to `DEFAULTS` in `lib/matching.ts`. */
+/** Singleton scheduling and dispatch rules. Missing row falls back to `DEFAULTS` in `service/pool`. */
 export default model('scheduling_settings', {
 	description: 'models.scheduling_settings.description',
 	icon: 'lucide:sliders-horizontal',

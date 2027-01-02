@@ -29,9 +29,9 @@ preserves the surrounding camera image for these crops. Masking everything outsi
 would erase the screen and print context the model uses. Inference runs in the
 browser; no CDN or external inference service receives camera frames.
 
-The live threshold is 0.8. This is a starting operating point, not a measured
-camera-specific false-accept rate. The upstream real and spoof samples are
-inputs for integration edge case tests, not proof against all phones, replays, or cameras.
+The live threshold is 0.8. A score from 0.62 up to it passes only with a small movement of the
+head. These are starting operating points, not a measured camera-specific false-accept rate. The
+upstream real and spoof samples are no proof against all phones, replays, or cameras.
 
 ## Where it loads from
 

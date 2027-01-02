@@ -201,13 +201,20 @@
 				<Input
 					id={`${base}-percent`}
 					type="number"
+					inputmode="decimal"
+					step="any"
 					min="0"
 					value={one.percent ?? ''}
 					aria-label={t('type.percent')}
 					{disabled}
-					onchange={(event) => {
-						const percent = event.currentTarget.valueAsNumber;
-						change({ ...one, percent: Number.isFinite(percent) ? percent : null });
+					oninput={(event) => {
+						const raw = event.currentTarget.value.trim();
+						if (raw === '') {
+							change({ ...one, percent: null });
+							return;
+						}
+						const percent = Number(raw.replace(',', '.'));
+						if (Number.isFinite(percent)) change({ ...one, percent });
 					}}
 				/>
 			</FieldControl>

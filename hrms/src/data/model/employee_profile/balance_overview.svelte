@@ -5,7 +5,8 @@
 	 * History. Read-only: HR adjusts a balance from the ledger.
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Table, Tabs, enum_text } from '@norbital-ai/ui';
+	import { Icon, Table, Tabs, Tooltip, enum_text } from '@norbital-ai/ui';
+	import { Inline } from '@norbital-ai/ui/layout';
 	import { Result } from 'effect';
 	import { accountsOf, periodKey, seenIn } from './employee_balance/service/core.js';
 	import { linesOf } from '../payroll_run/service/payslip_breakdown.js';
@@ -286,12 +287,30 @@
 	const number = { kind: 'number' } as const;
 </script>
 
-{#snippet itemCell({ row }: { row: { item: string; about: string } })}<span
-		class="block truncate"
-		title={row.about === '' ? undefined : row.about}
-	>
-		{row.item}
-	</span>{/snippet}
+{#snippet itemCell({ row }: { row: { item: string; about: string } })}
+	<Inline as="span" gap="xs" align="center" class="min-w-0">
+		<span class="min-w-0 truncate">{row.item}</span>
+		{#if row.about !== ''}
+			<Tooltip text={row.about}>
+				{#snippet trigger({ props })}
+					<button
+						{...props}
+						type="button"
+						aria-label={row.about}
+						class="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
+						onclick={(event) => {
+							event.stopPropagation();
+							const handler = props.onclick as ((e: MouseEvent) => void) | undefined;
+							handler?.(event);
+						}}
+					>
+						<Icon name="lucide:info" class="size-3.5" />
+					</button>
+				{/snippet}
+			</Tooltip>
+		{/if}
+	</Inline>
+{/snippet}
 
 {#snippet reasonCell({ row }: { row: { reason: string } })}<span class="block whitespace-normal">
 		{row.reason}

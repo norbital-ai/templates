@@ -1,12 +1,11 @@
 // Direct-import formal verification of construction message intake: refiling transitions, handle query escaping,
-// project attribution, System 1 confidence/fallback routing, prior-window partitioning, and fallback extraction writes.
+// project attribution, System 1 confidence/fallback routing, prior-window partitioning, and extraction writes.
 import { Instant, PlainDate } from '@norbital-ai/fuselage/pure';
 import {
-	buildFallbackExtractionWrites,
-	buildFallbackInferenceMaterial,
+	buildExtractionMaterial,
+	buildExtractionWrites,
 	buildIgnoredRoutingPatch,
 	buildSys1ClassificationRequest,
-	buildSys2IntakeTask,
 	chunkWindowSources,
 	collectIntakeHandles,
 	collectIntakeSourceLookups,
@@ -30,11 +29,11 @@ import {
 type RefileState =
 	'has_project_ok' | 'has_project_unheard' | 'no_project_unheard' | 'no_project_ok';
 type Sys1Outcome = 'confident_useful' | 'confident_ignored' | 'low_confidence' | 'unavailable';
-type FallbackMode = 'matched_task' | 'new_task' | 'empty';
+type ExtractionMode = 'matched_task' | 'new_task' | 'empty';
 
 let refileState: RefileState = 'has_project_ok';
 let sys1Outcome: Sys1Outcome = 'confident_useful';
-let fallbackMode: FallbackMode = 'matched_task';
+let extractionMode: ExtractionMode = 'matched_task';
 
 export function setRefileState(next: RefileState) {
 	refileState = next;
@@ -44,10 +43,20 @@ export function setSys1Outcome(next: Sys1Outcome) {
 	sys1Outcome = next;
 }
 
-export function setFallbackMode(next: FallbackMode) {
-	fallbackMode = next;
+export function setExtractionMode(next: ExtractionMode) {
+	extractionMode = next;
 }
 
+const EARLIER = [
+	{
+		sender_name: 'Alice',
+		sender: null,
+		direction: 'inbound',
+		text: 'Earlier note',
+		source_at: '2026-06-01T00:00:00Z',
+		created_at: '2026-06-01T00:00:00Z'
+	}
+];
 const PROJ_1: ProjectRef<string> = {
 	id: 'proj_1',
 	project_name: 'Harbour Tower',
@@ -155,13 +164,21 @@ export function messageIntakeSound() {
 	if (intakeHandles.keys.length !== 2) return false;
 
 	const lookups = collectIntakeSourceLookups(
-		[{ classification: 'pending', source_message: 's1' }],
-		[{ id: 's1', integration: 'int1', conversation: 'conv1', seq: 5 }]
+		[
+			{ classification: 'pending', source_message: 's1' },
+			{ classification: 'useful', source_message: 's2' },
+			{ classification: 'ignored', source_message: 's3' }
+		],
+		[
+			{ id: 's1', integration: 'int1', conversation: 'conv1', seq: 5 },
+			{ id: 's2', integration: 'int1', conversation: 'conv1', seq: 6 },
+			{ id: 's3', integration: 'int1', conversation: 'conv1', seq: 7 }
+		]
 	);
 	if (
 		lookups.integrationIds.length !== 1 ||
 		lookups.rawConversationIds.length !== 1 ||
-		lookups.windowed.length !== 1
+		lookups.windowed.map(({ id }) => id).join() !== 's1,s2'
 	) {
 		return false;
 	}
@@ -272,16 +289,7 @@ export function messageIntakeSound() {
 
 	const sys1Req = buildSys1ClassificationRequest({
 		guidance: 'Filter site updates',
-		priorWindow: [
-			{
-				sender_name: 'Alice',
-				sender: null,
-				direction: 'inbound',
-				text: 'Earlier note',
-				source_at: '2026-06-01T00:00:00Z',
-				created_at: '2026-06-01T00:00:00Z'
-			}
-		],
+		priorWindow: EARLIER,
 		transport: 'whatsapp',
 		senderName: 'Alice',
 		handle: '+6581234567',
@@ -342,33 +350,7 @@ export function messageIntakeSound() {
 	}
 	if (sys1Outcome === 'unavailable' && routed.classification !== 'review') return false;
 
-	const sys2Task = buildSys2IntakeTask({
-		entries: [
-			{
-				projectId: 'proj_1',
-				revision: 1,
-				detail: 'Slab pour done',
-				conversationId: 'conv1',
-				item: {
-					id: 'msg_1',
-					source_message: 'src_1',
-					transport: 'whatsapp',
-					sender_name: 'Alice',
-					handle: '+6581234567',
-					occurred_at: '2026-06-01T10:00:00Z',
-					subject: 'Slab',
-					attachments: [{ id: 'f1', name: 'photo.jpg', mime: 'image/jpeg', size: 100 }]
-				}
-			}
-		],
-		projectById: new Map([
-			['proj_1', { project_name: 'Harbour Tower', project_number: 'PRJ-01', currency: 'SGD' }]
-		]),
-		now: '2026-06-01T10:00:00Z'
-	});
-	if (sys2Task.files.length !== 1 || !sys2Task.prompt.includes('msg_1')) return false;
-
-	const material = buildFallbackInferenceMaterial({
+	const material = buildExtractionMaterial({
 		project: {
 			project_number: 'PRJ-01',
 			project_name: 'Harbour Tower',
@@ -384,15 +366,16 @@ export function messageIntakeSound() {
 			subject: 'Update'
 		},
 		detail: 'Slab 50%',
+		priorWindow: EARLIER,
 		attachments: [],
 		tasks: [],
 		contracts: []
 	});
-	if (!material.includes('Harbour Tower')) return false;
+	if (!material.includes('Harbour Tower') || !material.includes('Earlier note')) return false;
 
 	const safeDate = PlainDate.unsafe('2026-06-01');
 	let taskSeq = 0;
-	const extractedWrites = buildFallbackExtractionWrites({
+	const extractedWrites = buildExtractionWrites({
 		messageId: 'msg_1',
 		occurredAt: nowInstant,
 		safeDate,
@@ -413,7 +396,7 @@ export function messageIntakeSound() {
 		taskFiles: new Map(),
 		nextTaskId: () => `new_t_${++taskSeq}`,
 		inferred:
-			fallbackMode === 'empty'
+			extractionMode === 'empty'
 				? {
 						summary: 'No changes',
 						task_updates: [],
@@ -421,7 +404,7 @@ export function messageIntakeSound() {
 						variation_orders: [],
 						commercial_documents: []
 					}
-				: fallbackMode === 'matched_task'
+				: extractionMode === 'matched_task'
 					? {
 							summary: 'Progressed slab',
 							task_updates: [
@@ -466,10 +449,10 @@ export function messageIntakeSound() {
 							]
 						}
 	});
-	if (fallbackMode === 'empty') {
+	if (extractionMode === 'empty') {
 		return extractedWrites.extracted.extraction_status === 'none';
 	}
-	if (fallbackMode === 'matched_task') {
+	if (extractionMode === 'matched_task') {
 		return (
 			extractedWrites.taskUpdates.length === 1 &&
 			extractedWrites.taskUpdates[0]?.target.revision === 2 &&

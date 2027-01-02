@@ -6,6 +6,7 @@
 		Badge,
 		Button,
 		Field,
+		FieldControl,
 		Icon,
 		Input,
 		RecordForm,
@@ -20,6 +21,7 @@
 		ctx
 	}: { view: ModelRecordView<'bim_settings'>; ctx: ModelPageContext<'bim_settings'> } = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
+	const uid = $props.id();
 
 	let newMatKey = $state('');
 	let newMatVal = $state('');
@@ -164,6 +166,8 @@
 							<Inline gap="xs" align="center">
 								<Input
 									type="number"
+									inputmode="decimal"
+									step="any"
 									value={String(item.value)}
 									disabled={field.disabled}
 									aria-label={item.key}
@@ -202,41 +206,53 @@
 			</Stack>
 		</Surface>
 		{#if !field.disabled}
-			<Grid minimum="compact" gap="xs">
-				<Input
-					bind:value={newMatKey}
-					placeholder={t('bim_settings.add_material_placeholder')}
-					aria-label={t('bim_settings.add_material_placeholder')}
-					class="text-xs"
-				/>
-				<Inline gap="xs" align="center">
+			<Grid minimum="compact" gap="xs" align="end">
+				<FieldControl id={`${uid}-new-mat-key`} label={t('bim_settings.material_label')}>
 					<Input
-						bind:value={newMatVal}
-						type="number"
-						placeholder="7850"
-						aria-label={t('models.bim_settings.fields.material_densities')}
-						class="font-mono text-xs"
+						id={`${uid}-new-mat-key`}
+						bind:value={newMatKey}
+						autocapitalize="none"
+						autocorrect="off"
+						spellcheck={false}
+						placeholder={t('bim_settings.add_material_placeholder')}
+						aria-label={t('bim_settings.material_label')}
+						class="text-xs"
 					/>
-					<Button
-						variant="outline"
-						onclick={() => {
-							const k = newMatKey.trim().toLowerCase();
-							const v = Number(newMatVal);
-							if (!k || !Number.isFinite(v) || v <= 0) return;
-							field.on_change(
-								Object.fromEntries([
-									...entries.map((row) => [row.key, row.value] as const),
-									[k, v] as const
-								])
-							);
-							newMatKey = '';
-							newMatVal = '';
-						}}
-					>
-						<Icon name="lucide:plus" class="size-3.5" />
-						{t('bim_settings.add_row')}
-					</Button>
-				</Inline>
+				</FieldControl>
+				<FieldControl id={`${uid}-new-mat-val`} label={t('bim_settings.density_label')}>
+					<Inline gap="xs" align="center">
+						<Input
+							id={`${uid}-new-mat-val`}
+							bind:value={newMatVal}
+							type="number"
+							inputmode="decimal"
+							step="any"
+							placeholder="7850"
+							aria-label={t('bim_settings.density_label')}
+							class="font-mono text-xs"
+						/>
+						<Button
+							variant="outline"
+							class="shrink-0"
+							onclick={() => {
+								const k = newMatKey.trim().toLowerCase();
+								const v = Number(newMatVal);
+								if (!k || !Number.isFinite(v) || v <= 0) return;
+								field.on_change(
+									Object.fromEntries([
+										...entries.map((row) => [row.key, row.value] as const),
+										[k, v] as const
+									])
+								);
+								newMatKey = '';
+								newMatVal = '';
+							}}
+						>
+							<Icon name="lucide:plus" class="size-3.5" />
+							{t('bim_settings.add_row')}
+						</Button>
+					</Inline>
+				</FieldControl>
 			</Grid>
 		{/if}
 	</Stack>
@@ -327,40 +343,50 @@
 			</Stack>
 		</Surface>
 		{#if !field.disabled}
-			<Grid minimum="compact" gap="xs">
-				<Input
-					bind:value={newSvcKey}
-					placeholder={t('bim_settings.add_service_key_placeholder')}
-					aria-label={t('bim_settings.add_service_key_placeholder')}
-					class="font-mono text-xs"
-				/>
-				<Inline gap="xs" align="center">
+			<Grid minimum="compact" gap="xs" align="end">
+				<FieldControl id={`${uid}-new-svc-key`} label={t('bim_settings.service_key_label')}>
 					<Input
-						bind:value={newSvcTerms}
-						placeholder={t('bim_settings.add_service_terms_placeholder')}
-						aria-label={t('bim_settings.add_service_terms_placeholder')}
-						class="text-xs"
+						id={`${uid}-new-svc-key`}
+						bind:value={newSvcKey}
+						autocapitalize="none"
+						autocorrect="off"
+						spellcheck={false}
+						placeholder={t('bim_settings.add_service_key_placeholder')}
+						aria-label={t('bim_settings.service_key_label')}
+						class="font-mono text-xs"
 					/>
-					<Button
-						variant="outline"
-						onclick={() => {
-							const k = newSvcKey.trim().toLowerCase().replace(/\s+/g, '_');
-							const terms = parseTerms(newSvcTerms);
-							if (!k || terms.length === 0) return;
-							field.on_change(
-								Object.fromEntries([
-									...entries.map((row) => [row.key, parseTerms(row.terms)] as const),
-									[k, terms] as const
-								])
-							);
-							newSvcKey = '';
-							newSvcTerms = '';
-						}}
-					>
-						<Icon name="lucide:plus" class="size-3.5" />
-						{t('bim_settings.add_row')}
-					</Button>
-				</Inline>
+				</FieldControl>
+				<FieldControl id={`${uid}-new-svc-terms`} label={t('bim_settings.service_terms_label')}>
+					<Inline gap="xs" align="center">
+						<Input
+							id={`${uid}-new-svc-terms`}
+							bind:value={newSvcTerms}
+							placeholder={t('bim_settings.add_service_terms_placeholder')}
+							aria-label={t('bim_settings.service_terms_label')}
+							class="text-xs"
+						/>
+						<Button
+							variant="outline"
+							class="shrink-0"
+							onclick={() => {
+								const k = newSvcKey.trim().toLowerCase().replace(/\s+/g, '_');
+								const terms = parseTerms(newSvcTerms);
+								if (!k || terms.length === 0) return;
+								field.on_change(
+									Object.fromEntries([
+										...entries.map((row) => [row.key, parseTerms(row.terms)] as const),
+										[k, terms] as const
+									])
+								);
+								newSvcKey = '';
+								newSvcTerms = '';
+							}}
+						>
+							<Icon name="lucide:plus" class="size-3.5" />
+							{t('bim_settings.add_row')}
+						</Button>
+					</Inline>
+				</FieldControl>
 			</Grid>
 		{/if}
 	</Stack>

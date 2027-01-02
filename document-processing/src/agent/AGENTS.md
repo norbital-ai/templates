@@ -1,8 +1,6 @@
 # Document Processing source
 
-For UI changes, plan the task with `product-ux`, follow its `references/ui-standard.md` and `references/interaction-craft.md`, and verify phone and desktop flows with `workspace-eval`.
-
-Norbius reads [`+agent.md`](./+agent.md). This file maps the source for coding agents. See [`docs/architecture.md`](../../docs/architecture.md) for the full design and invariants table.
+See [`docs/architecture.md`](../../docs/architecture.md) for the full design and invariants table.
 
 ## Where things are
 

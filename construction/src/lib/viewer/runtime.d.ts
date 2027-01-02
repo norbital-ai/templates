@@ -39,7 +39,27 @@ declare module 'https://esm.sh/three@0.185.1' {
 declare module 'https://esm.sh/web-ifc@0.0.77' {
 	export const IfcAPI: import('./types.js').ViewerIfcApiConstructor;
 }
-declare module 'https://esm.sh/node/process.mjs' {
-	const process: object;
-	export default process;
+declare module 'https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.min.js' {
+	export const Color: import('./types.js').ViewerThreeModule['Color'];
+	export const Vector3: import('./types.js').ViewerThreeModule['Vector3'];
+	export const Plane: import('./types.js').ViewerThreeModule['Plane'];
+	export const Matrix4: import('./types.js').ViewerThreeModule['Matrix4'];
+	export const BufferAttribute: import('./types.js').ViewerThreeModule['BufferAttribute'];
+	export const BufferGeometry: import('./types.js').ViewerThreeModule['BufferGeometry'];
+	export const EdgesGeometry: import('./types.js').ViewerThreeModule['EdgesGeometry'];
+	export const MeshStandardMaterial: import('./types.js').ViewerThreeModule['MeshStandardMaterial'];
+	export const LineBasicMaterial: import('./types.js').ViewerThreeModule['LineBasicMaterial'];
+	export const Group: import('./types.js').ViewerThreeModule['Group'];
+	export const Mesh: import('./types.js').ViewerThreeModule['Mesh'];
+	export const LineSegments: import('./types.js').ViewerThreeModule['LineSegments'];
+	export const Scene: import('./types.js').ViewerThreeModule['Scene'];
+	export const PerspectiveCamera: import('./types.js').ViewerThreeModule['PerspectiveCamera'];
+	export const HemisphereLight: import('./types.js').ViewerThreeModule['HemisphereLight'];
+	export const DirectionalLight: import('./types.js').ViewerThreeModule['DirectionalLight'];
+	export const Box3: import('./types.js').ViewerThreeModule['Box3'];
+	export const WebGLRenderer: import('./types.js').ViewerThreeModule['WebGLRenderer'];
+	export const DoubleSide: import('./types.js').ViewerThreeModule['DoubleSide'];
+}
+declare module 'https://cdn.jsdelivr.net/npm/web-ifc@0.0.77/web-ifc-api.js' {
+	export const IfcAPI: import('./types.js').ViewerIfcApiConstructor;
 }

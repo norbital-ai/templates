@@ -14,12 +14,16 @@ export const geolocation = (point: Point, address: string | null) =>
 				srid: 4326
 			};
 
+/** Text a spreadsheet would run as a formula; a negative amount is a number and stays one. */
+const FORMULA_LEAD = /^[\t\r ]*(?:[=+@]|-(?!\d+(?:\.\d+)?$))/;
+
 export function csv<K extends string>(
 	columns: readonly K[],
 	rows: readonly Readonly<Record<K, unknown>>[]
 ): string {
 	const cell = (v: unknown) => {
-		const s = v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+		const raw = v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+		const s = typeof v === 'string' && FORMULA_LEAD.test(raw) ? `'${raw}` : raw;
 		return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
 	};
 	return [columns, ...rows.map((row) => columns.map((k) => row[k]))]

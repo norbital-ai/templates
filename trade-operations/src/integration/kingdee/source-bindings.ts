@@ -294,7 +294,7 @@ export const bindings = {
 		],
 		texts: ['external_code']
 	},
-	// KIS settlement methods (结算方式): an order's payment terms name one
+	// KIS settlement methods (结算方式): an order's payment terms name one; FItemID <> 0 excludes Kingdee's `*` sentinel.
 	settlements: {
 		table: { schema: 'dbo', name: 't_Settle' },
 		alias: 'settlements',
@@ -306,6 +306,8 @@ export const bindings = {
 			name: column('settlements', 'FName'),
 			deleted: column('settlements', 'FDeleted')
 		},
+		filters: [{ field: ref('settlements', 'FItemID'), op: 'ne', value: 0 }],
+		revision: 1,
 		texts: ['external_code']
 	},
 	// KIS item class 3001 (包装规格): an order line names one

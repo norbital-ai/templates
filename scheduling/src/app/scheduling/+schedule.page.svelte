@@ -11,6 +11,7 @@
 		FieldControl,
 		Icon,
 		Map,
+		ScopeBar,
 		SegmentedControl,
 		StateBadge,
 		Table,
@@ -19,7 +20,7 @@
 		type MapPin,
 		type MapRoute
 	} from '@norbital-ai/ui';
-	import { AppShell, Cluster, Inline, Split, Stack } from '@norbital-ai/ui/layout';
+	import { AppShell, Cluster, Split, Stack } from '@norbital-ai/ui/layout';
 	import { DateTime } from 'effect';
 	import Countdown from '../../lib/Countdown.svelte';
 	import { epochMs } from '../../service/pool/+service.ts';
@@ -236,7 +237,7 @@
 		count === undefined || count === 0 ? {} : { count };
 </script>
 
-{#snippet scheduleControls()}
+{#snippet viewControl()}
 	<SegmentedControl
 		label={t('app.schedule.view')}
 		icon_only
@@ -247,6 +248,9 @@
 		value={scheduleView}
 		on_change={(next) => (scheduleView = next)}
 	/>
+{/snippet}
+
+{#snippet dayControl()}
 	<FieldControl
 		id={`${uid}-day`}
 		label={t('app.schedule.date')}
@@ -260,6 +264,21 @@
 			on_change={(next: string | null) => (dayOverride = next ?? dayClock.today)}
 		/>
 	</FieldControl>
+{/snippet}
+
+{#snippet scheduleControls()}
+	<ScopeBar
+		label={t('app.schedule.view')}
+		items={[
+			{ key: 'view', label: t('app.schedule.view'), snippet: viewControl },
+			{
+				key: 'day',
+				label: t('app.schedule.date'),
+				active: dayOverride !== null && dayOverride !== dayClock.today,
+				snippet: dayControl
+			}
+		]}
+	/>
 	{#if createBookingCtx}
 		<Button
 			variant="brand"
@@ -428,7 +447,7 @@
 {/snippet}
 
 {#snippet timerCell({ row }: { row: ListRow<'appointments'> })}
-	<Inline gap="xs" align="center">
+	<Cluster gap="xs" align="center">
 		<span class="tabular-nums">
 			{formatInstant(
 				row.slot.start,
@@ -438,7 +457,7 @@
 			)}
 		</span>
 		<Countdown {ctx} start={row.slot.start} />
-	</Inline>
+	</Cluster>
 {/snippet}
 
 {#snippet attentionList()}

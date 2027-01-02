@@ -21,12 +21,13 @@
 		SegmentedControl,
 		Sheet,
 		Table,
+		Tooltip,
 		format,
 		type Col,
 		Icon,
 		Tabs
 	} from '@norbital-ai/ui';
-	import { Bound, Inline, Stack, Scroll } from '@norbital-ai/ui/layout';
+	import { Bound, Cluster, Inline, Stack, Scroll } from '@norbital-ai/ui/layout';
 	import {
 		PICKED_ROW,
 		expiryDisplay,
@@ -227,6 +228,16 @@
 			? regions
 			: [...regions, row('all', ctx.t('stock.availability.all_regions'), product)];
 	});
+	type FigureRow = (typeof figures)[number];
+	const figureColumns = $derived<readonly Col<FigureRow>[]>([
+		{ field: 'region', label: ctx.t('models.orders.fields.warehouse') },
+		...counted.map((field) => ({
+			field,
+			label: ctx.t(`stock.availability.${field}`),
+			align: 'end' as const,
+			cell: figureQuantityCell
+		}))
+	]);
 	const short = $derived(firstShort(projection, activeRegionKey));
 	/** How many order lines a line stands for: one, or as many of others' as it counts together. */
 	const linesOf = (line: OpenLine) => (line.kind === 'others' ? line.lines : 1);
@@ -667,18 +678,22 @@
 {#snippet answerCell({ row }: { row: SheetRow })}
 	{@const answer = answerOf(row)}
 	{#if answer}
-		<Inline align="center" gap="xs">
+		<Cluster align="center" gap="xs">
 			<CoverAnswer {ctx} {answer} {unit} />
 			{#if row.held && row.date}
 				{@const exp = expiryDisplay(
 					ctx,
 					reservationExpiry(row.date, reservation_release_days, today)
 				)}
-				<span class="inline-flex" title={exp.detail}>
-					<Badge inline variant={exp.tone}>{exp.text}</Badge>
-				</span>
+				<Tooltip text={exp.detail} side="top" content_class="max-w-72 whitespace-normal">
+					{#snippet trigger({ props })}
+						<Badge {...props} tabindex={0} inline variant={exp.tone} class="cursor-help">
+							{exp.text}
+						</Badge>
+					{/snippet}
+				</Tooltip>
 			{/if}
-		</Inline>
+		</Cluster>
 	{:else if row.date === null}
 		<Badge inline variant="warning">{ctx.t('stock.forecast.undated')}</Badge>
 	{:else if row.arrival && !row.linked}
@@ -709,6 +724,9 @@
 		]}
 	/>
 {/snippet}
+{#snippet figureQuantityCell({ value }: { value: string | null | undefined })}
+	<Quantity {ctx} {value} unit={unitName} />
+{/snippet}
 {#snippet overview()}
 	<Scroll name={ctx.t('stock.forecast.tab_overview')} size="fill" inset>
 		<Stack gap="md">
@@ -720,45 +738,28 @@
 				</Alert.Root>
 			{/if}
 
-			<table class="w-full text-sm">
-				<thead class="text-xs text-muted-foreground">
-					<tr>
-						<th class="pb-1 text-start font-normal">
-							{ctx.t('models.orders.fields.warehouse')}
-						</th>
-						{#each counted as field (field)}
-							<th class="pb-1 ps-3 text-end font-normal">{ctx.t(`stock.availability.${field}`)}</th>
-						{/each}
-					</tr>
-				</thead>
-				<tbody>
-					{#each figures as held (held.$id)}
-						<tr
-							class={[
-								figures.length > 1 && 'cursor-pointer transition-colors hover:bg-muted/50',
-								figures.length > 1 && selectedScope === held.$id && 'bg-brand/10 font-medium'
-							]}
-							onclick={() => {
-								if (figures.length > 1) selectedScope = held.$id;
-							}}
-						>
-							<td class="py-1">{held.region}</td>
-							{#each counted as field (field)}
-								<td class="py-1 ps-3 text-end">
-									<Quantity {ctx} value={held[field]} unit={unitName} />
-								</td>
-							{/each}
-						</tr>
-					{/each}
-				</tbody>
-			</table>
+			<Table
+				{ctx}
+				of={figures}
+				embedded
+				columns={figureColumns}
+				{...figures.length > 1
+					? {
+							on_open: (row: FigureRow) => {
+								selectedScope = row.$id;
+							},
+							row_class: (row: FigureRow) =>
+								selectedScope === row.$id ? 'bg-brand/10 font-medium' : undefined
+						}
+					: {}}
+			/>
 			{#if waiting}
 				<p class="text-xs text-muted-foreground">
 					{ctx.t('stock.forecast.waiting', { quantity: fmt(waiting), unit: unitName })}
 				</p>
 			{/if}
 
-			<Inline align="center" justify="end" gap="sm">{@render horizonControl()}</Inline>
+			<Cluster align="center" justify="end" gap="sm">{@render horizonControl()}</Cluster>
 			<Bound height="18rem">
 				{#if projection.known}
 					<Chart
@@ -817,14 +818,14 @@
 {/snippet}
 {#snippet movementControls()}
 	{@render pickedDay()}
-	<Inline align="center" gap="sm" class="flex-wrap ps-1">
+	<Cluster align="center" gap="sm" class="ps-1">
 		<Inline align="center" gap="xs">
 			<Checkbox
 				id="stock-unaudited-sales"
 				checked={includeUnauditedSales}
 				on_checked_change={(checked) => (includeUnauditedSales = checked === true)}
 			/>
-			<Label for="stock-unaudited-sales" class="cursor-pointer whitespace-nowrap">
+			<Label for="stock-unaudited-sales" class="cursor-pointer">
 				{ctx.t('stock.forecast.include_unaudited_sos')}
 			</Label>
 		</Inline>
@@ -834,22 +835,21 @@
 				checked={includeUnauditedPurchases}
 				on_checked_change={(checked) => (includeUnauditedPurchases = checked === true)}
 			/>
-			<Label for="stock-unaudited-purchases" class="cursor-pointer whitespace-nowrap">
+			<Label for="stock-unaudited-purchases" class="cursor-pointer">
 				{ctx.t('stock.forecast.include_unaudited_pos')}
 			</Label>
 		</Inline>
-	</Inline>
+	</Cluster>
 {/snippet}
 {#snippet rowActions(row: SheetRow)}
-	{#if picked?.$id !== row.$id}
-		<DeliveryActions
-			{ctx}
-			kinds={actionsOf(row).map(({ kind }) => kind)}
-			disabled={disabledActionsOf(row)}
-			on_act={(kind) => act(row, kind)}
-			on_open={canOpen(row) ? () => openOrder(row) : undefined}
-		/>
-	{/if}
+	<DeliveryActions
+		{ctx}
+		selected={picked?.$id === row.$id}
+		kinds={actionsOf(row).map(({ kind }) => kind)}
+		disabled={disabledActionsOf(row)}
+		on_act={(kind) => act(row, kind)}
+		on_open={canOpen(row) ? () => openOrder(row) : undefined}
+	/>
 {/snippet}
 {#snippet movements()}
 	{#if pastDay}

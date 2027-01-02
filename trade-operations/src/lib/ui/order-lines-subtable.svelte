@@ -114,6 +114,7 @@
 		format,
 		label,
 		NestedTable,
+		Tooltip,
 		type NestedTableColumn,
 		type Row
 	} from '@norbital-ai/ui';
@@ -520,20 +521,97 @@
 	{#if !floor}
 		<span class="text-muted-foreground">—</span>
 	{:else if floor.status === 'no_currency'}
-		<span class="text-muted-foreground" title={ctx.t('component.floor_select_currency')}> — </span>
+		<Tooltip
+			text={ctx.t('component.floor_select_currency')}
+			side="top"
+			content_class="max-w-72 whitespace-normal"
+		>
+			{#snippet trigger({ props })}
+				{@const { onclick: onTipClick, ...tipProps } = props as {
+					onclick?: (event: MouseEvent) => void;
+				} & Record<string, unknown>}
+				<button
+					{...tipProps}
+					type="button"
+					class="cursor-help text-muted-foreground underline decoration-dotted underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
+					onclick={(event) => {
+						event.stopPropagation();
+						onTipClick?.(event);
+					}}
+				>
+					—
+				</button>
+			{/snippet}
+		</Tooltip>
 	{:else if floor.status === 'no_warehouse'}
-		<span class="text-muted-foreground" title={ctx.t('component.floor_select_warehouse')}> — </span>
+		<Tooltip
+			text={ctx.t('component.floor_select_warehouse')}
+			side="top"
+			content_class="max-w-72 whitespace-normal"
+		>
+			{#snippet trigger({ props })}
+				{@const { onclick: onTipClick, ...tipProps } = props as {
+					onclick?: (event: MouseEvent) => void;
+				} & Record<string, unknown>}
+				<button
+					{...tipProps}
+					type="button"
+					class="cursor-help text-muted-foreground underline decoration-dotted underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
+					onclick={(event) => {
+						event.stopPropagation();
+						onTipClick?.(event);
+					}}
+				>
+					—
+				</button>
+			{/snippet}
+		</Tooltip>
 	{:else if floor.status === 'missing'}
 		<span class="text-destructive font-medium">
 			{ctx.t('component.floor_status_missing')}
 		</span>
 	{:else if floor.displayFloorNet !== null}
-		<span class="text-muted-foreground font-mono tabular-nums" title={floor.effectiveOn}>
-			{floor.currency}
-			{format({ kind: 'decimal', scale: isKgUnit(floor.rowUnit) ? 2 : 4 }, floor.displayFloorNet, {
-				locale: ctx.locale
-			})}/{floor.displayFloorUnit}
-		</span>
+		{@const effectiveTip = floor.effectiveOn
+			? `${ctx.t('models.pricing_floors.fields.effective_on')}: ${format({ kind: 'date' }, floor.effectiveOn, { locale: ctx.locale })}`
+			: undefined}
+		{#if effectiveTip}
+			<Tooltip text={effectiveTip} side="top" content_class="max-w-72 whitespace-normal">
+				{#snippet trigger({ props })}
+					{@const { onclick: onTipClick, ...tipProps } = props as {
+						onclick?: (event: MouseEvent) => void;
+					} & Record<string, unknown>}
+					<button
+						{...tipProps}
+						type="button"
+						class="cursor-help font-mono text-muted-foreground tabular-nums focus-visible:outline-2 focus-visible:outline-ring"
+						onclick={(event) => {
+							event.stopPropagation();
+							onTipClick?.(event);
+						}}
+					>
+						{floor.currency}
+						{format(
+							{ kind: 'decimal', scale: isKgUnit(floor.rowUnit) ? 2 : 4 },
+							floor.displayFloorNet,
+							{
+								locale: ctx.locale
+							}
+						)}/{floor.displayFloorUnit}
+					</button>
+				{/snippet}
+			</Tooltip>
+		{:else}
+			<span class="font-mono text-muted-foreground tabular-nums">
+				{floor.currency}
+				{format(
+					{ kind: 'decimal', scale: isKgUnit(floor.rowUnit) ? 2 : 4 },
+					floor.displayFloorNet,
+					{
+						locale: ctx.locale
+					}
+				)}/{floor.displayFloorUnit}
+			</span>
+		{/if}
 	{:else}
 		<span class="text-muted-foreground">—</span>
 	{/if}

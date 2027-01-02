@@ -3,26 +3,26 @@
 How the code carries out each mechanism, step by step, for an engineer changing it. Read
 [the architecture](0001-architecture.md) first for what the parts are.
 
-| #   | Mechanism                                                | Primary source files                                                                                                                                                        |
-| --- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | System topology and runtime architecture                 | `src/+workspace.ts`, `src/app/**`, `src/integration/kingdee/**`, `src/automation/**`                                                                                        |
-| 2   | Data ownership and ER graph                              | `src/data/model/**/+model.ts`                                                                                                                                               |
-| 3   | Order lifecycle, header ownership and cascade re-pricing | `src/data/model/orders/+model.ts`, `src/data/model/orders/order_lines/+model.ts`                                                                                            |
-| 4   | Two-way Kingdee SO/PO sync, create and audited amendment | `src/integration/kingdee/orders.ts`, `submission.ts`, `amendment.ts`, `order-batch.ts`                                                                                      |
-| 5   | Kingdee polling patterns, account pinning and health     | `src/integration/kingdee/polling.ts`, `changed-snapshot.ts`, `reconciliation.ts`, `sql.ts`                                                                                  |
-| 6   | Pricing math, floor rules and price-book concurrency     | `src/service/commercial/+service.ts`, `src/service/order_review/{+service.ts,io.ts}`, `src/data/model/products/pricing_floors/`                                             |
-| 7   | Credit exposure, release approvals and the DO audit      | `src/integration/kingdee/credit-source.ts`, `credit-release-source.ts`, `credit-limit-write.ts`                                                                             |
-| 8   | Stock projection, reservation, warnings and lot cost     | `src/service/projection/+service.ts`, `src/service/reservation/{+service.ts,io.ts}`, `src/service/warnings/{+service.ts,io.ts}`, `src/service/lot_cost/{+service.ts,io.ts}` |
-| 9   | Bilingual document publishing and on-demand PDF pipeline | `src/data/model/commercial_settings/document_templates/`, `src/service/order_document/+service.ts`, `src/lib/order-document/`                                               |
-| 10  | Commission: rule by date, CEL evaluation, 30-day rule    | `src/service/commission/{+service.ts,io.ts}`                                                                                                                                |
-| 11  | Financial analysis, as-at balances and trade lines       | `src/service/trade_reports/`, `src/service/accounts/`, `src/lib/reports/`, `src/integration/kingdee/accounts.ts`, `trade-lines.ts`, `monthly.ts`                            |
-| 12  | Access control, field masking and separation of duties   | `src/service/order_review/{+service.ts,io.ts}`, `src/access_control/policy/+*.policy.ts`                                                                                    |
+| #   | Mechanism                                                 | Primary source files                                                                                                                                                        |
+| --- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | System topology and runtime architecture                  | `src/+workspace.ts`, `src/app/**`, `src/integration/kingdee/**`, `src/automation/**`                                                                                        |
+| 2   | Data ownership and ER graph                               | `src/data/model/**/+model.ts`                                                                                                                                               |
+| 3   | Order lifecycle, header ownership and cascade re-pricing  | `src/data/model/orders/+model.ts`, `src/data/model/orders/order_lines/+model.ts`                                                                                            |
+| 4   | Two-way Kingdee SO/PO sync, create and audited amendment  | `src/integration/kingdee/orders.ts`, `submission.ts`, `amendment.ts`, `order-batch.ts`                                                                                      |
+| 5   | Kingdee polling patterns, account pinning and health      | `src/integration/kingdee/polling.ts`, `changed-snapshot.ts`, `reconciliation.ts`, `sql.ts`                                                                                  |
+| 6   | Pricing math, floor rules and price-book concurrency      | `src/service/commercial/+service.ts`, `src/service/order_review/{+service.ts,io.ts}`, `src/data/model/products/pricing_floors/`                                             |
+| 7   | Credit exposure, release approvals and the DO audit       | `src/integration/kingdee/credit-source.ts`, `credit-release-source.ts`, `credit-limit-write.ts`                                                                             |
+| 8   | Stock projection, reservation, warnings and lot cost      | `src/service/projection/+service.ts`, `src/service/reservation/{+service.ts,io.ts}`, `src/service/warnings/{+service.ts,io.ts}`, `src/service/lot_cost/{+service.ts,io.ts}` |
+| 9   | Bilingual document publishing and on-demand PDF pipeline  | `src/data/model/commercial_settings/document_templates/`, `src/service/order_document/+service.ts`, `src/lib/order-document/`                                               |
+| 10  | Commission: rule by date, CEL evaluation, last day to pay | `src/service/commission/{+service.ts,io.ts}`                                                                                                                                |
+| 11  | Financial analysis, as-at balances and trade lines        | `src/service/trade_reports/`, `src/service/accounts/`, `src/lib/reports/`, `src/integration/kingdee/accounts.ts`, `trade-lines.ts`, `monthly.ts`                            |
+| 12  | Access control, field masking and separation of duties    | `src/service/order_review/{+service.ts,io.ts}`, `src/access_control/policy/+*.policy.ts`                                                                                    |
 
 ---
 
 ## 1. System topology and runtime architecture
 
-The workspace mounts eight flat top-level sidebar modules (`dashboard`, `sales`, `purchasing`, `logistics` group [`warehouse`, `delivery_orders`], `finance` group [`invoices`, `commission`, `credit`], `partners`, `reports`, and `trade_configuration`), its automations (`src/automation/`), workbook syncs (XLSX/CSV), and Kingdee KIS SQL Server syncs over TDS (`sqlserver`). No triggers, staging tables, or CDC jobs are installed in Kingdee.
+The workspace mounts eight flat top-level sidebar modules (`dashboard`, `sales`, `purchasing`, `logistics` group [`warehouse`, `delivery_orders`], `finance` group [`commission`, `credit`], `partners`, `reports`, and `trade_configuration`), its automations (`src/automation/`), workbook syncs (XLSX/CSV), and Kingdee KIS SQL Server syncs over TDS (`sqlserver`). No triggers, staging tables, or CDC jobs are installed in Kingdee.
 
 ```text
 +----------------------------------------------------------------------------------------------+
@@ -38,11 +38,10 @@ The workspace mounts eight flat top-level sidebar modules (`dashboard`, `sales`,
 |  |  [logistics]   Warehouse (Delivery plan + Reserved |  |   Monthly price book & rules   |  |
 |  |                filter on board, Products, Wareh.)  |  |  [commission] CEL rules        |  |
 |  |                Delivery Orders (1 DO/GRN per row)  |  |  [profiles]   Kingdee user IDs |  |
-|  |  [finance]     Invoices (1 invoice/row + sheet)    |  |  [selling_limits], [reminders] |  |
-|  |                Commission (company/team runs)      |  +--------------------------------+  |
-|  |                Credit (credit_releases)            |                                      |
-|  |  [partners]    Business Partners directory         |                                      |
-|  |  [reports]     6 analytical tabs (XLSX exportable) |                                      |
+|  |  [finance]     Commission (company/team runs)      |  |  [selling_limits], [carriers], |  |
+|  |                Credit (credit_releases)            |  |  [settlements], [reminders]    |  |
+|  |  [partners]    Business Partners directory         |  +--------------------------------+  |
+|  |  [reports]     7 analytical tabs (XLSX exportable) |                                      |
 |  +-------------------------+--------------------------+                                      |
 +----------------------------|---------------------------------------------|-------------------+
                              | PageFuselage.query / ctx.run / ctx.preview_pdf  |
@@ -52,7 +51,7 @@ The workspace mounts eight flat top-level sidebar modules (`dashboard`, `sales`,
 |                                                                                              |
 |  +-------------------------+  +-------------------------+  +------------------------------+  |
 |  | Policy & Approval Gate  |  | Record Models + DDL     |  | Host Services & Converters   |  |
-|  | - 7 team policies       |  | - Transforms & effects  |  | - Native $approval holds     |  |
+|  | - 8 team policies       |  | - Transforms & effects  |  | - Native $approval holds     |  |
 |  | - the rest: automations |  | - Computed CEL columns  |  | - History & revision ledger  |  |
 |  | - Output masking:       |  | - DB checks, uniques,   |  | - File store (20 MiB / 3 MiB)|  |
 |  |   default | logistics | |  |   row locks             |  | - Chromium PDF (A4, offline, |  |
@@ -65,9 +64,9 @@ The workspace mounts eight flat top-level sidebar modules (`dashboard`, `sales`,
 |  |  [Automations]                    [Sheet Syncs (XLSX/CSV)]     [Kingdee SQL Syncs]     |  |
 |  |   - warnings (08:00 + writes)      orders (sheet, lines)        4 write-capable        |  |
 |  |   - commission_run                 pricing_floors (price_book)   (orders, order_groups,|  |
-|  |   - kingdee_order_status, give_  commission_rules (sheet)      order_lines, credit_  |  |
-|  |     targets, give_reserved,      parties, warehouses (out)     releases); the rest   |  |
-|  |     kingdee_choices (RPC)                                        read only             |  |
+|  |   - order_followups              commission_rules (sheet)      order_lines, credit_  |  |
+|  |   - give_targets, give_reserved, parties, warehouses (out)     releases); the rest   |  |
+|  |     team_day, month_commission                                   read only             |  |
 |  +----------------------------------------------------+-----------------------------------+  |
 +-------------------------------------------------------|--------------------------------------+
                                                         | sqlserver (TDS, encrypted)
@@ -75,10 +74,10 @@ The workspace mounts eight flat top-level sidebar modules (`dashboard`, `sales`,
                                                         v
 +----------------------------------------------------------------------------------------------+
 |                       EXTERNAL KINGDEE KIS SQL SERVER LEDGER(S)                              |
-|  - Dynamic runtime connections (Settings -> Integrations -> Connections, no seeded creds)    |
+|  - Dynamic runtime connections (Settings -> Connections -> Integrations, no seeded creds)    |
 |  - Read-only projections on masters, stock, credit, DO/PO/invoices, payments, t_RP_Contact   |
 |  - Transactional write path (SERIALIZABLE + sp_getapplock) for SEOrder/POOrder, order notes, |
-|    audit/void/close; opt-in ICCreditObject limits and a released DO audit                    |
+|    void and close; opt-in credit limits and the audit of released DOs                        |
 +----------------------------------------------------------------------------------------------+
 ```
 
@@ -89,8 +88,9 @@ The workspace mounts eight flat top-level sidebar modules (`dashboard`, `sales`,
 Models split cleanly into local commercial authority (orders, user profiles, configuration, approvals, statements)
 and ERP mirrors populated under `kingdee_sync` (with workspace-owned profile fields on `parties`). Foreign keys are `restrict`
 unless marked `owned` (cascade delete) or `opt` (optional reference). The diagram leaves out
-`brands`, `brand_assignments`, `check_alerts`, `commission_closings`, `commission_overrides`, `credit_controls`, `order_amendments`
-and `stock_balance_history`.
+`brands`, `brand_assignments`, `check_alerts`, `commission_closings`, `commission_overrides`, `credit_controls`,
+`credit_release_orders`, `kingdee_directories`, `logistics_carriers`, `order_amendments`, `order_line_purchase_links`,
+`selling_limits` and `stock_balance_history`.
 
 ```text
 ================================= COMMERCIAL GOVERNANCE & SETTINGS =============================
@@ -115,11 +115,12 @@ and `stock_balance_history`.
  | seq: CR-{yyyy}-{0000}        |  | UK: (user_id)           |  | UK: (source, external_code) |
  | preparing -> draft -> closed |  | -> user_id (sys_user)   |  | source_status: blocked ->   |
  | DB LOCK when closed          |  | kingdee_{employee,dept, |  |   released|cleared|         |
- | - commission_statements(own) |  |   biller,customer}_id   |  |   withdrawn|bypassed        |
- |   - commission_lines (own)   |  | phone, notes            |  |   (-> blocked again)        |
- +------------------------------+  +-------------------------+  | approval_status: none|appr. |
-                                                                | computed status (CEL)       |
-                                                                | -> party, order/deliv (opt) |
+ | - commission_statements(own) |  |   biller}_id            |  |   withdrawn|bypassed        |
+ |   - commission_lines (own)   |  | notes                   |  | UK: one blocked row a party |
+ +------------------------------+  +-------------------------+  | DB LOCK released|bypassed   |
+                                                                | approval_status: none|appr. |
+                                                                | deliveries[]: every DO of it|
+                                                                | -> party                    |
                                                                 +-----------------------------+
 
 ================================= MASTER DATA & SNAPSHOTS (ERP) ================================
@@ -127,7 +128,8 @@ and `stock_balance_history`.
  +------------------------+       +------------------------+       +-------------------------+
  | parties                |       | products               |       | warehouses              |
  | UK:(source,ext_code)   |       | UK:(source,ext_code)   |       | UK:(source,ext_code)    |
- | local: related_party   |       |                        |       | - group_code (region)   |
+ | local: related_party   |       |                        |       | - group_code (floors)   |
+ |                        |       |                        |       | local: address_override |
  +-----+------------+-----+       +-----+------------+-----+       +------------+------------+
        |1           |1                  |1           |1                         |1
        |N           |N                  |N           |N                         |N
@@ -204,10 +206,11 @@ other edits and line deletes until unarchived.
 ```text
   [NEW DRAFT ORDER]  (orders create.transform)
    - Must start linked=false; cannot inject write_target / kingdee / ledger / party_name
-   - Require payment_terms, active handler
-   - admitParty: active party, direction matches customer|supplier|both, same warehouse ledger
+   - Require a warehouse, active and unarchived payment_terms; a handler, if named, from Logistics
+   - admitPartyCheck: active party, direction matches customer|supplier|both, same warehouse ledger
    - Auto-fill: ledger=party.source, party_name=party.name, source_order_key=UUID,
-     delivery_address = party address (sales), contact = primary contact of party
+     delivery_address = the party's (sale) or the warehouse's (purchase, self-pickup sale),
+     contact = primary contact of party, handler = who handles most of its brands
                                 |
                                 v
                +---------------------------------+       archived=true
@@ -219,7 +222,7 @@ other edits and line deletes until unarchived.
         |                       |                       |         | All edits & line|
         v                       v                       v         | deletes refused |
   [Header edit]          [Line CRUD]             [Draft delete]   | (order_archived)|
-  - pricingBasis moved?  - order_lines.priced()  - Sales: held    | except unarchive|
+  - pricing basis moved? - order_lines.priced()  - Sales: held    | except unarchive|
     (party, warehouse,     fills price/tax/unit    by policy for  +--------+--------+
      currency, tax_incl,   & computes net/tax/     commercial              |
      ordered_on)           total + floor_net       manager review          | archived=false
@@ -235,12 +238,13 @@ other edits and line deletes until unarchived.
                                 |   2. commercial_settings row exists (configuration_missing)
                                 |   3. line_count > 0 (lines_required)
                                 |   4. No line has pending $approval (lines_pending)
-                                |   5. Active warehouse (if set) & active products on all lines
+                                |   5. A warehouse, active, and active products on all lines
                                 |   6. payment_terms present (errors.payment_terms)
                                 |   7. If sales & floor_rule=='refuse': re-check ALL lines
                                 |      against LIVE pricing_floors on ordered_on (errors.floor_below)
                                 |   8. If the ledger takes writes: the owner's profile names a Kingdee
-                                |      employee and department (errors.kingdee_owner_unbound)
+                                |      employee and department (errors.kingdee_owner_unbound), and its
+                                |      handler's a document maker (errors.kingdee_logistics_unbound)
                                 | Stamp once:
                                 |   - source_order_key (preserve or UUID)
                                 |   - party_name
@@ -254,15 +258,16 @@ other edits and line deletes until unarchived.
         |                       |                                   |
         v                       v                                   v
   [Local edits]         [order_files upload]           [Two-way Kingdee sync]
-  - currency LOCKED     - Allowed ONLY when            - Outbox pushes create/edit/amend
-  - party, ordered_on,    linked AND !archived           - Read-back mirrors Kingdee header
-    owner, terms, lines - PDF/JPEG/PNG <= 20 MiB           changes & version/status/closed
+  - party, currency,    - Refused on an archived       - Outbox pushes create/edit/amend
+    ordered_on, owner,    order                          - Read-back mirrors Kingdee header
+    terms, lines        - PDF/JPEG/PNG <= 20 MiB           changes & version/status/closed
     editable until                                     - Local delete refused (order_sealed)
     Kingdee voids or
     closes the order
     -> kingdee_ended
   - Order, batches and lines save together, or not at all; Cancel drops everything
-  - Re-prices if pricingBasis moves, and pushes the amendment to Kingdee
+  - Re-prices if the pricing basis moves, and pushes the amendment to Kingdee, which refuses
+    another party or currency once it has deliveries or invoices of the order
 ```
 
 ---
@@ -312,9 +317,9 @@ exclusive transaction `sp_getapplock` keyed by the deterministic `FUUID`.
   |   ICMaxNum (UPDLOCK,     |      | BRANCH 2: UNAUDITED EDIT |  v (Sales Order;     v (PO)
   |   ROWLOCK)               |      | - Compare live lines vs  |  FCheckDate >=     +----------+
   | - INSERT SEOrder or      |      |   expected lineBasis XML |  '19010102')       | BRANCH 4 |
-  |   POOrder (FStatus=0, or |      |   (FEntryID,Item,Qty,Amt)| +----------------+ | AUDITED  |
-  |   FStatus=1+FCheckerID if|      | - Mismatch -> 'moved'    | | BRANCH 3:      | | PO: the  |
-  |   enabled for SO or PO)  |      |   (retry after read)     | | AUDITED SO     | | same     |
+  |   POOrder, written       |      |   (FEntryID,Item,Qty,Amt)| +----------------+ | AUDITED  |
+  |   audited (FStatus=1,    |      | - Mismatch -> 'moved'    | | BRANCH 3:      | | PO: the  |
+  |   FCheckerID)            |      |   (retry after read)     | | AUDITED SO     | | same     |
   | - Return $id             |      | - Match -> UPDATE header | | AMENDMENT      | | amendment|
   +--------------------------+      |   & lines in place, add  | | (sourceAmend-  | | (POOrder)|
                                     |   & remove entries       | |  mentSql)      | +----------+
@@ -361,7 +366,9 @@ exclusive transaction `sp_getapplock` keyed by the deterministic `FUUID`.
        |
        +---> Unaudited order gone from Kingdee (watched, at most 500): void here
        |
-       +---> Held for approval, or unreadable in Kingdee: set aside; the rest of the page goes on
+       +---> Held for approval: written all the same; the request stands over what Kingdee changed
+       |
+       +---> Unreadable in Kingdee: set aside; the rest of the page goes on
        |
        +---> Unmatched live open order created in Kingdee:
        |       - Pass 1: stage draft row (source_order_key='kingdee:...', user-edit locked)
@@ -397,7 +404,7 @@ contamination when multiple Kingdee account sets are connected.
 +----------------------------------------------------------------------------------------------+
 | PATTERN B: SERVER-SIDE SHA-256 FINGERPRINTED SNAPSHOTS (readChangedSnapshot)                 |
 |  Syncs: settlements, stock_snapshots, stock_balance_history, credit_snapshots,               |
-|         credit_controls, source_lot_costs, source_stock_commitments(5m), credit_releases     |
+|         credit_controls, source_lot_costs, source_stock_commitments, credit_releases         |
 |                                                                                              |
 |  SQL computes HASHBYTES('SHA2_256', @data) over canonical JSON/rows on SQL Server            |
 |   +-- Hash == cursor.hash --> return 0 rows (zero payload transfer, zero tenant wake)        |
@@ -421,8 +428,8 @@ contamination when multiple Kingdee account sets are connected.
 
 +----------------------------------------------------------------------------------------------+
 | PATTERN D: MONTH BY MONTH (readMonths, monthly.ts)                                           |
-|  Syncs: transactions, source_payments (5m), account_entries, trade_lines,                    |
-|         source_purchase_orders (10m)                                                         |
+|  Syncs: transactions, source_payments, account_entries, trade_lines, source_purchase_orders  |
+|  An order's documents start at the lowest FInterID held here (orderFloors)                   |
 |                                                                                              |
 |  1. One checkpoint: for every month of the book, its count and a digest of its sums          |
 |     (ids, amounts, due dates, latest change), computed in SQL                                |
@@ -494,9 +501,9 @@ transforms.
   into line.unit via floorNetInUnit (scale=8); incompatible unit -> refuse errors.unit_mismatch
        |
        v
-  netUnit = round(unit_price * (100 - discount_pct) / (tax_inclusive ? 100+tax_rate : 100),
-                  floor_net.scale)
-  belowFloor = (floor == null) OR (netUnit < floor_net)
+  net price = round(unit_price * (100 - discount_pct) / (tax_inclusive ? 100+tax_rate : 100),
+                    floor_net.scale)
+  below the floor when there is no floor, or the net price is less than floor_net
 
   THREE FLOOR_RULE MODES (commercial_settings.floor_rule)
   =======================================================
@@ -553,7 +560,8 @@ never says that it refused an audit, so each unaudited DO is judged here as King
   ==============================================================================================
   Sync judges every unaudited blue DO (ICStockBill type 21) as Kingdee would; one it would refuse:
   Computes content_hash = SHA-256(customer + sorted [item_id, qty, amount]), in SQL
-  Creates row: external_code = 'do:<fid>', source_status='blocked'
+  Opens the customer's row, or joins the open one (one blocked row a party):
+   external_code = 'party:<code>' (':2' and on for later rows), deliveries[] = every blocked DO
   Effect notes it: manager + finance + logistics + order.owner are told
        |
        v
@@ -564,12 +572,12 @@ never says that it refused an audit, so each unaudited DO is judged here as King
      |                                   |
      | Member requests release           | Kingdee state changes before approval:
      | (sets route: one_time|permanent,  |  - DO deleted/cancelled   --> 'withdrawn'
-     |  reason; several DOs of a         |  - no longer blocked      --> 'cleared'
-     |  customer in one request)         |  - audited without an     --> 'bypassed'
+     |  reason; which of the customer's  |  - no longer blocked      --> 'cleared'
+     |  blocked DOs: approved_fids)      |  - audited without an     --> 'bypassed'
      | permanent: raise_from = the limit |    approval here              told likewise
      |  now, raise_to = owed + the DOs   |
-     |  asked for or approved before     |  While held, the read leaves the row alone and
-     | One approval, a manager's:        |  goes on with the others, until it is decided
+     |  asked for, or a ceiling set      |  While held, the read keeps the row in step;
+     | One approval, a manager's:        |  the approval checks the DOs are still as asked
      |  - Sales, Finance -> a manager    |
      |  - A manager -> another manager   |
      | (Nobody approves their own)       |
@@ -579,14 +587,15 @@ never says that it refused an audit, so each unaudited DO is judged here as King
   +-------------------------------------------------------------------+
   |  source_status = 'blocked', approval_status = 'approved'          |
   |  computed status = 'approved'                                     |
-  |  Transform locks: approved_content_hash = before.content_hash     |
+  |  approved_hashes = each chosen DO's content_hash when asked       |
   |  Told likewise: manager + finance + logistics + order.owner       |
   |  With directWriteCreditLimit (credit_releases kingdee write):     |
   |   one transaction under the customer's lock:                      |
   |   - permanent -> limit = max(limit, owed + approved DOs not yet   |
-  |     audited), within raise_to and never from below raise_from     |
+  |     audited that fit), within raise_to, never from below          |
+  |     raise_from                                                    |
   |   - one_time  -> limit untouched                                  |
-  |   - and audit that DO as Kingdee does (credit-limit-write.ts)     |
+  |   - and audit each DO as Kingdee does (credit-limit-write.ts)     |
   |   or write nothing and say why (gone, void, changed, return,      |
   |   closed period, no stock, kept for others, no user, no limit,    |
   |   limit lowered, more needed)                                     |
@@ -600,8 +609,8 @@ never says that it refused an audit, so each unaudited DO is judged here as King
      v                           v                       v
   source_status stays         'released' (locked)     'bypassed' (locked)
   'blocked', approval_status
-  back to 'none': it needs     A DO un-audited or blocked again in Kingdee later opens a
-  another approval             new cycle row (do:<fid>:<cycle>); applied rows stay locked.
+  back to 'none': it needs     What is still blocked, or blocked later, opens the customer's
+  another approval             next row (party:<code>:<n>); closed rows stay locked.
 ```
 
 ---
@@ -614,32 +623,36 @@ Kingdee holds (`source_stock_commitments`). The pricing floor editor compares a 
 the lots in stock.
 
 ```text
-  THE PROJECTION, ONE LIST PER PRODUCT (src/service/projection/+service.ts)
-  =========================================================================
+  THE PROJECTION, ONE LIST PER PRODUCT AND WAREHOUSE (src/service/projection/+service.ts)
+  =======================================================================================
   +------------------+   +--------------------------+   +--------------------------+
   | stock_snapshots  |   | order_lines on the date  |   | source_stock_commitments |
-  | = Kingdee stock  |   | of their batch, and what |   | (order not held here)    |
-  | by region        |   | each reserves            |   |                          |
+  | = Kingdee stock  |   | of their batch, in their |   | (order not held here)    |
+  | by warehouse     |   | order's warehouse, and   |   |                          |
+  |                  |   | what each reserves       |   |                          |
   +--------+---------+   +------------+-------------+   +------------+-------------+
            |                          |                              |
            +--------------------------+------------------------------+
                                       v
-        Stock less reserved, then every delivery from today on, by day:
+        In each warehouse alone: its stock less what is reserved there, then every
+        delivery from it from today on, by day:
           goods there by that day  =  that stock + purchases due by then
           wanted so far            =  this delivery and all before it
           left >= 0  -> OK (leans on stock, or on a named purchase)
           left <  0  -> SHORT by that much, until the purchase that covers it
+          what another warehouse has left is never counted; no warehouse -> SHORT by all
                                       |
               +-----------------------+------------------------+
               v                       v                        v
         Delivery plan, an       warnings job: orders     Reserve: only out of
-        order's Impact tab      that flip, or are due    Available in the region
+        order's Impact tab      that flip, or are due    Available in the warehouse
         (project, impact)       and have no goods        (stock - reserved - due)
                                                          (checkReserve)
 
   THE ALERTS (src/automation/+warnings.automation.ts, src/service/warnings/{+service.ts,io.ts})
   =============================================================================================
-  on: 08:00 | stock_snapshots.on_hand | order_groups date | order_lines | orders   (batch 10 s)
+  on: 08:00 | 00:00 after a planned date | stock_snapshots.on_hand | order_groups date | order_lines
+      | orders | source_stock_commitments   (batch 10 s)
        |
        v
   stockAvailability(book as_of 'approved') --> every product's approved projection
@@ -647,7 +660,12 @@ the lots in stock.
        +--> tellAttention: ledgers asking for attention -> administrators, once a day
        +--> a change:   short, again (can be fulfilled again), reserved_short: each when it flips
        |
-       +--> 08:00:      short            due within remind_days, no goods
+       +--> 00:00:      clear order_lines.reserved where the planned date has passed
+       |
+       +--> 08:00:      reservations_released   due within reservation_release_days, no DO: released
+       |                unfulfilled_so   due within unfulfilled_so_days, with whom it leaves short
+       |                unfulfilled_po   due within unfulfilled_po_days, with whom it leaves short
+       |                short            due within remind_days, no goods
        |                undelivered      due within delivery_order_days, no DO in Kingdee
        |                late             deliveries past their date
        |                late_purchase    purchases past their date
@@ -657,7 +675,6 @@ the lots in stock.
        |                                 and whose customer has not paid it (-> finance too)
        |                unpaid           invoices as they pass overdue_days (-> finance too)
        |                old_stock        lots as they pass old_stock_days, a notice of its own
-       |                clear order_lines.reserved where the batch date has passed
        v
   one notice a person: "Orders affected: N. Please review."  -> order.owner + managers + logistics
   check_alerts remembers what was told of flips and limits; what no longer holds is forgotten
@@ -667,7 +684,7 @@ the lots in stock.
   positive stock_snapshots of the product, in a unit and currency that fit
        |
        v
-  Cost of each lot: its receipt price (source_lot_costs)
+  Cost of each lot: what was paid for it over what came (source_lot_costs)
   Any lot without a cost -> null, and no warning is shown
        |
        v
@@ -686,10 +703,10 @@ demand in memory without creating stored file rows unless a user files a signed 
 ```text
   SLOT & LANGUAGE RESOLUTION (src/lib/order-document/order-document.ts)
   ===============================================================
-  Order { direction, linked, trade }
+  Order { direction, trade } + what the person asks for (quotation | contract)
        |
-       +--> kind:   direction=='sales' && !linked              --> 'quotation'
-       |            direction=='sales' && linked               --> 'sales_contract'
+       +--> kind:   direction=='sales', quotation              --> 'quotation'
+       |            direction=='sales', contract               --> 'sales_contract'
        |            direction=='purchasing'                    --> 'purchase_contract'
        |
        +--> locale: trade.kind == 'domestic'                   --> 'zh'
@@ -709,35 +726,33 @@ demand in memory without creating stored file rows unless a user files a signed 
   Resolved template + Order + Lines + Party + Contact + Logistics Handler
        |
        +--> Seller contract_stamp gate:
-       |      - sales (quotation / sales_contract): optional in preview, ON in batch .zip
+       |      - sales (quotation / sales_contract): ON unless a clean copy is asked for
        |      - purchasing (purchase_contract):     ALWAYS null (never stamps a supplier PO)
        |
        +--> Render mode dispatch:
               |
               +-- 1. print_layout attached (HTML <= 3 MiB, UTF-8)
-              |       Replace {{field}}, {{#lines}}...{{/lines}}, {{detail_<key>}},
+              |       Replace {{field}}, {{#lines}}...{{/lines}},
               |       {{letterhead}} & {{stamp}} (PNG <= 512 KiB data URIs),
               |       cnyInWords, kg->tonne & KGS/MT helpers (all values HTML-escaped)
               |       --> { layout_html }
               |
-              +-- 2. layout == 'table_v1' (built-in structured A4 HTML table)
-              |       commercialDocument() + letterhead/stamp injection --> { html }
-              |
-              +-- 3. layout == 'text' (built-in structured paragraphs)
-                      renderOrderDocument() --> { html }
+              +-- 2. no print_layout (built-in A4 HTML)
+                      the layout's body, with commercialDocument()'s terms and lines table
+                      where it says {agreement}, + letterhead/stamp injection --> { html }
        |
        v
   ctx.preview_pdf(source, { page: 'A4' })
    - Chromium headless converter: scripts BLOCKED, external network BLOCKED, Noto Sans CJK SC
    - Single order: displayed in browser PDF preview modal (in-memory only)
-   - Multi-order:  bundled client-side into .zip archive (src/lib/xlsx.ts zip())
+   - Multi-order:  bundled client-side into .zip archive (buildZipArchive, src/service/zip/+service.ts)
    - Signed copy returned by customer/supplier: manually uploaded to order_files
-     (linked, unarchived orders only; PDF/JPEG/PNG <= 20 MiB)
+     (unarchived orders only; PDF/JPEG/PNG <= 20 MiB)
 ```
 
 ---
 
-## 10. Commission: the rule of the order's date, CEL evaluation and the 30-day rule
+## 10. Commission: the rule of the order's date, CEL evaluation and the last day to pay
 
 Commission is a closed system: it is worked out from the records as they stand and from nothing else. The month's table
 is calculated live; a commission run keeps what was paid, and the next one pays the difference to what the records say by then.
@@ -749,7 +764,7 @@ is calculated live; a commission run keeps what was paid, and the next one pays 
   whose it is     transactions.employee -> user_profiles.kingdee_employee_id -> member
   money           source_payments (received_on, settled_on, allocations)
   rule            commissionRule(commission_rules, order.currency, order.ordered_on)
-                    newest active rule with effective_on <= ordered_on
+                    the active rule whose window covers ordered_on
   floor           pricing_floors on ordered_on, for the order's warehouse group
 
   2. MONTHLY COMMISSION EVALUATION (src/service/commission/{+service.ts,io.ts})
@@ -765,7 +780,7 @@ is calculated live; a commission run keeps what was paid, and the next one pays 
        |
        v
   For each invoiced line (trade_lines, with what source_payments.allocations settled of it),
-  build CEL context (engine: cel-decimal-v1, exact BigDecimal, min/max):
+  build CEL context (exact decimals, min/max):
    - quantity       = abs(fact.quantity)
    - net            = abs(fact.net_amount)
    - floor_net      = floorFor(order, warehouse.group_code, line, pricing_floors) on ordered_on
@@ -780,8 +795,9 @@ is calculated live; a commission run keeps what was paid, and the next one pays 
   Line status classification:
    - resolved | ineligible (0)
    - Unresolved blockers: rule_missing | floor_missing |
-                          unit_mismatch | expression_error | owner_unverified |
+                          unit_mismatch | expression_error | owner_unverified | due_missing |
                           receipt_unmatched (its invoice lines have not arrived)
+   - no_rule_gap: no version covers the order's date, which earns 0
        |
        v
   Aggregate per (owner, currency):
@@ -791,7 +807,7 @@ is calculated live; a commission run keeps what was paid, and the next one pays 
   3. WHAT A RUN PAYS (+commission_run.automation.ts & src/service/commission/+service.ts)
   =======================================================================================
   any input changes -> a minute later the open run is gone through again; only differences are written
-  each closed month M, oldest first, one automation run a month:
+  each closed month M, oldest first, a few months an automation run:
      due(M, line)  = the calculation above, today          e.g. INV-2 in October    52.50
      paid(M, line) = closed runs' lines for M added up                               0.00
      adjustment    = due - paid, where it is not zero                               52.50
@@ -873,7 +889,9 @@ The teams, their policies and what each may do are in [the architecture](0001-ar
 policies, never teams, and an approval step goes to the teams holding its policy. Two rules hold it together:
 
 - **`review`** (`src/service/order_review/io.ts`) holds a write by Sales or Procurement for the `manager` policy. Linking an approved
-  order and releasing reserved goods are direct.
+  order and releasing reserved goods are direct. While the request is pending nobody changes what it holds, its approver
+  and an administrator included; the Kingdee feeds still write. A manager who wants a change requests changes, and the
+  writer's next save starts the request again with no signatures.
 - **Named queries** hide fields: `logistics` removes prices, totals, floors, costs, margins and credit amounts; `commercial`
   removes the booked cost of a sales line.
 
@@ -882,8 +900,7 @@ The policies of background work:
 ```text
 +-------------------+--------------------+-----------------------------------------------------+
 | (System)          | (none - syncs/RPC) | kingdee_sync: writes every ERP mirror + orders      |
-| -> kingdee_sync   |                    |   (linking) + order_lines; powers the               |
-|                   |                    |   kingdee_order_status RPC (approve/void/close); on |
+| -> kingdee_sync   |                    |   (linking, void, close) + order_lines; on          |
 |                   |                    |   credit_releases writes sync fields only (never    |
 |                   |                    |   approve; it takes a lapsed approval back).        |
 +-------------------+--------------------+-----------------------------------------------------+

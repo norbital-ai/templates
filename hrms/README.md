@@ -38,7 +38,7 @@ Run on-cycle or off-cycle payroll for any legal entity and pay schedule, review 
 | **Entities**              | Companies, bank details, pay groups, shifts, shift patterns, company pay methods and publishable holiday calendars.                                         |
 | **People**                | Staff directory, headcount and turnover trends, contracts, documents, each person's leave, claims, ad hoc payments and loans, workplace cases and balances. |
 | **Events**                | Payroll entries (leave, claims, ad hoc payments and loans) and workplace cases, both with Excel import, and company-wide work events.                       |
-| **Payroll Runs**          | On-cycle and off-cycle payroll runs, itemised payslips, earlier-period differences, Excel reports from the list or an open run, and bank files.             |
+| **Payroll runs**          | On-cycle and off-cycle payroll runs, itemised payslips, earlier-period differences, Excel reports from the list or an open run, and bank files.             |
 | **Obligations**           | Statutory filing reminders, work-permit renewals, exit duties and compliance evidence in one register.                                                      |
 | **Settings**              | Jurisdiction rules, statutory tables, catalogues and change log with on-demand regulatory research.                                                         |
 | **Work**                  | Monthly roster per company with Excel import; team leaders plan their own, held for the production manager.                                                 |
@@ -62,6 +62,6 @@ Run on-cycle or off-cycle payroll for any legal entity and pay schedule, review 
 
 ## For technical teams
 
-- [Technical documentation](docs/README.md): set up, run and test the template, and every other document.
+- [Technical documentation](docs/README.md): set up, run and verify the template, and every other document.
 - [Architecture](docs/0001-hrms-calculation-architecture.md): how the workspace is built, and the fixed design.
-- [Statutory coverage](docs/0009-statutory-coverage.md): what each country's law holds.
+- [Statutory coverage](docs/0009-statutory-coverage.md): what to know of each country's law, and what it does not enforce.

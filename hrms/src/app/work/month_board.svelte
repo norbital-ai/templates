@@ -6,16 +6,18 @@
 	import { PlainDate, type Id } from '@norbital-ai/fuselage';
 	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import {
+		Badge,
 		Icon,
 		Popover,
 		ApprovalAccent,
+		Tooltip,
 		cn,
 		CustomView,
 		RecordShell,
 		Sheet,
 		virtual_grid
 	} from '@norbital-ai/ui';
-	import { Scroll } from '@norbital-ai/ui/layout';
+	import { Cluster, Scroll } from '@norbital-ai/ui/layout';
 	import { observe_once } from '@norbital-ai/ui/effect';
 	import { Effect } from 'effect';
 	import { isJsonObject, jsonObject } from '../../service/foundation/+service.js';
@@ -30,6 +32,7 @@
 		datesBetween,
 		dayKey,
 		describeDay,
+		hoursLabel,
 		type Day,
 		type Person
 	} from '../../lib/ui/roster/month_board.js';
@@ -68,11 +71,19 @@
 	const DAY_REM = 4.5;
 	const ROW_REM = 3.75; // h-14 (3.5rem) + p-0.5 (0.25rem) + 1px bottom border
 	let creating = $state<{ employmentId: Id<'employment'>; date: string } | null>(null);
+	let pickedDay = $state<string | null>(null);
 
 	const companyId = $derived(company.id);
 	const fromDate = $derived(PlainDate.unsafe(from));
 	const toDate = $derived(PlainDate.unsafe(to));
 	const dates = $derived(datesBetween(from, to));
+	const selectedDay = $derived(
+		pickedDay !== null && dates.includes(pickedDay)
+			? pickedDay
+			: dates.includes(today)
+				? today
+				: (dates[0] ?? from)
+	);
 	const remPx = $derived(
 		typeof document !== 'undefined'
 			? parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
@@ -276,6 +287,7 @@
 				.map((row) => [String(row.date).slice(0, 10), row.name])
 		)
 	);
+	const selectedHoliday = $derived(holidayByDate.get(selectedDay) ?? null);
 	const leaveRows = $derived(
 		(leave.current?.rows ?? []).flatMap((row) => {
 			const stint = stintById.get(String(row.employment_id?.id));
@@ -386,6 +398,12 @@
 		};
 	}
 
+	function nonEmployedReason(day: Day): string {
+		return day.left != null
+			? ctx.t(day.gone ? 'roster.left_on' : 'roster.leaving_on', { date: day.left })
+			: ctx.t('roster.outside_employment');
+	}
+
 	function openDay(day: Day, person: BoardPerson) {
 		if (!day.employed) return;
 		if (day.entryId != null) {
@@ -428,25 +446,19 @@
 	}
 </script>
 
-{#snippet incomplete()}<span
-		class="inline-flex size-8 shrink-0 pointer-coarse:size-11"
-		aria-live="polite"
-	>
-		{#if truncated}
-			<Popover.Root>
-				<Popover.Trigger
-					class="inline-flex size-full items-center justify-center rounded-sm hover:bg-accent text-tone-warning-text"
-					aria-label={ctx.t('app.hr_employee.calendar_incomplete')}
-					title={ctx.t('app.hr_employee.calendar_incomplete')}
-				>
-					<Icon name="lucide:triangle-alert" class="size-4" />
-				</Popover.Trigger>
-				<Popover.Content align="end" max_width={384} class="wrap-anywhere text-sm">
-					{ctx.t('app.hr_employee.calendar_incomplete')}
-				</Popover.Content>
-			</Popover.Root>
-		{/if}
-	</span>{/snippet}
+{#snippet incomplete()}
+	<Popover.Root>
+		<Popover.Trigger
+			class="inline-flex size-8 shrink-0 items-center justify-center rounded-sm text-tone-warning-text hover:bg-accent active:bg-accent pointer-coarse:size-11"
+			aria-label={ctx.t('app.hr_employee.calendar_incomplete')}
+		>
+			<Icon name="lucide:triangle-alert" class="size-4" />
+		</Popover.Trigger>
+		<Popover.Content align="end" max_width={384} class="wrap-anywhere text-sm">
+			{ctx.t('app.hr_employee.calendar_incomplete')}
+		</Popover.Content>
+	</Popover.Root>
+{/snippet}
 
 {#if error != null}
 	<p class="text-sm text-destructive" role="alert">{error}</p>
@@ -462,7 +474,7 @@
 		landmark="roster-board"
 		model="roster_entry"
 		toolbar={{
-			trailing: incomplete,
+			...(truncated ? { trailing: incomplete } : {}),
 			new: false,
 			context: { entity_id: company.id, from: fromDate, to: toDate, schedule: scheduleMode },
 			actions: [
@@ -486,148 +498,353 @@
 	</CustomView>
 {/if}
 
+{#snippet mobileDaySummary(day: Day)}
+	<Cluster gap="xs" align="center">
+		{#if day.shift != null}
+			<Badge variant="outline">
+				{day.shift}{#if day.plannedOvertimeMinutes > 0}
+					+{hoursLabel(day.plannedOvertimeMinutes)}{/if}
+			</Badge>
+		{:else if day.projectedShift != null}
+			<Badge variant="default">{day.projectedShift}</Badge>
+		{/if}
+		{#if day.leave != null}
+			<Badge variant="info">{day.leave.label}{day.leave.half ? ' ½' : ''}</Badge>
+		{/if}
+		{#if day.holiday != null}
+			<Badge variant="warning">{day.holiday}</Badge>
+		{/if}
+		{#if day.unclosed === 'forgotten'}
+			<Badge variant={day.absent ? 'destructive' : 'warning'}>
+				{ctx.t('roster.clock_out_missing')}
+			</Badge>
+		{:else if day.absent}
+			<Badge variant="destructive">
+				{ctx.t(day.intervals == null ? 'roster.attendance_missing' : 'roster.layer_awol')}
+			</Badge>
+		{:else if day.unclosed === 'open'}
+			<Badge variant="warning">{ctx.t('roster.progress_open')}</Badge>
+		{:else if day.percent != null}
+			<Badge variant={day.percent < 100 ? 'warning' : 'success'}>{day.percent}%</Badge>
+		{/if}
+		{#if day.findings.length > 0}
+			<Badge variant="warning">
+				<Icon name="lucide:triangle-alert" class="size-3" />
+				{day.findings.length}
+			</Badge>
+		{/if}
+	</Cluster>
+	{#if day.findings.length > 0}
+		<p class="text-xs text-tone-warning-text">{day.findings[0]}</p>
+	{/if}
+{/snippet}
+
 {#snippet board(rows: readonly BoardPerson[])}
-	<Scroll
-		name={ctx.t('roster.board_scroll_name')}
-		axis="both"
-		size="fill"
-		fade={false}
-		class="rounded-lg border bg-card [overflow-anchor:none]"
-	>
-		<table
-			class="table-fixed border-separate border-spacing-0 text-left text-xs"
-			style:width={`${PERSON_REM + dates.length * DAY_REM}rem`}
-			aria-busy={loading}
-			aria-label={ctx.t('roster.board_scroll_name')}
-		>
-			<colgroup>
-				<col style:width={`${PERSON_REM}rem`} />
-				{#if grid.cols.on}<col style:width={`${grid.cols.before}px`} />{/if}
-				{#each visibleDates as date (date)}<col style:width={`${DAY_REM}rem`} />{/each}
-				{#if grid.cols.on && grid.cols.after > 0}<col style:width={`${grid.cols.after}px`} />{/if}
-			</colgroup>
-			<thead>
-				<tr>
-					<th
-						scope="col"
-						class="sticky top-0 left-0 z-30 border-r border-b bg-card px-3 py-1.5 text-left"
-					>
-						<span class="block font-medium">{ctx.t('roster.person')}</span>
-						<span class="block text-micro text-muted-foreground">
-							{ctx.t('roster.plan_recorded')} · {ctx.t('component.work_day_actual')}
-						</span>
-					</th>
-					{#if grid.cols.on}
-						<th
-							aria-hidden="true"
-							class="border-0! p-0!"
-							style:width={`${grid.cols.before}px`}
-							{@attach grid.cols.anchor}
-						></th>
-					{/if}
-					{#each visibleDates as date (date)}
+	<div class="@container flex min-h-0 min-w-0 flex-1 flex-col">
+		<div class="flex min-h-0 min-w-0 flex-1 flex-col gap-2 @xl:hidden">
+			<Scroll
+				axis="x"
+				snap="proximity"
+				name={ctx.t('roster.day_strip')}
+				fade={false}
+				class="shrink-0"
+			>
+				<div class="flex items-center gap-1 pb-1">
+					{#each dates as date (date)}
 						{@const holiday = holidayByDate.get(date)}
 						{@const wd = boardIndex.weekday(date)}
-						<th
-							scope="col"
-							title={holiday}
+						{@const active = date === selectedDay}
+						<button
+							type="button"
+							aria-pressed={active}
+							aria-label={holiday ? `${date} · ${holiday}` : date}
 							class={cn(
-								'sticky top-0 z-20 h-10 border-b bg-card text-center font-medium',
-								(wd === 0 || wd === 6) && 'bg-muted',
-								// a tint is an image over the solid colour: rows scroll beneath this header
-								(holiday != null || date === today) && 'bg-linear-to-b',
-								holiday != null && 'from-warning/10 to-warning/10',
-								date === today && 'from-brand/10 to-brand/10',
-								date < today && 'text-muted-foreground'
+								'flex min-h-11 min-w-11 shrink-0 snap-start flex-col items-center justify-center rounded-md border px-2 py-1 text-center text-xs transition-colors active:scale-[0.98]',
+								active
+									? 'border-foreground bg-foreground text-background'
+									: cn(
+											'border-border bg-card text-foreground hover:bg-accent active:bg-accent',
+											(wd === 0 || wd === 6) && 'bg-muted/60',
+											holiday != null && 'border-tone-warning-border bg-warning/10',
+											date === today && 'ring-1 ring-brand'
+										)
 							)}
+							onclick={() => (pickedDay = date)}
 						>
-							<span class="block text-meta">
+							<span
+								class={cn('text-micro', active ? 'text-background/80' : 'text-muted-foreground')}
+							>
 								{holiday == null ? WEEKDAY_LETTERS[wd] : ctx.t('roster.public_holiday_mark')}
 							</span>
-							<span class="block tabular-nums">{Number(date.slice(8, 10))}</span>
-						</th>
+							<span class="font-medium tabular-nums">{Number(date.slice(8, 10))}</span>
+						</button>
 					{/each}
-					{#if grid.cols.on && grid.cols.after > 0}
-						<th aria-hidden="true" class="border-0! p-0!" style:width={`${grid.cols.after}px`}></th>
-					{/if}
-				</tr>
-			</thead>
-			<tbody>
-				{#if grid.rows.on}
-					<tr aria-hidden="true" {@attach grid.rows.anchor}>
-						<td
-							colspan={visibleColSpan}
-							class="border-0! p-0! leading-none"
-							style:height={`${grid.rows.before}px`}
-						></td>
-					</tr>
-				{/if}
-				{#each grid.rows.slice(rows) as person (person.id)}
-					<tr>
-						<th
-							scope="row"
-							class="sticky left-0 z-10 border-r border-b bg-card px-3 py-1.5 text-left font-normal"
-						>
-							<span class="block truncate font-mono tabular-nums">{person.number}</span>
-							<span class="block truncate text-micro text-muted-foreground">{person.name}</span>
-						</th>
-						{#if grid.cols.on}
-							<td aria-hidden="true" class="border-0! p-0!"></td>
+				</div>
+			</Scroll>
+			{#if selectedHoliday !== null}
+				<div
+					class="flex items-center gap-2 rounded-md border border-tone-warning-border bg-warning/10 px-3 py-1.5 text-xs text-tone-warning-text"
+				>
+					<Icon name="lucide:calendar" class="size-3.5 shrink-0" />
+					<span class="min-w-0 truncate">
+						{ctx.t('roster.public_holiday')}: {selectedHoliday}
+					</span>
+				</div>
+			{/if}
+			<Scroll
+				name={ctx.t('roster.board_scroll_name')}
+				size="fill"
+				fade={false}
+				class="rounded-lg border bg-card"
+			>
+				<div class="divide-y divide-border" aria-busy={loading}>
+					{#each rows as person (person.id)}
+						{@const day = loading ? null : boardIndex.day(person, selectedDay)}
+						{#if day == null}
+							<div class="p-3">
+								<span
+									class="block h-10 w-full animate-pulse rounded-sm bg-muted motion-reduce:animate-none"
+								></span>
+							</div>
+						{:else if !day.employed}
+							<div class="flex items-center justify-between gap-3 bg-muted/20 px-3 py-2.5">
+								<div class="min-w-0">
+									<p class="truncate text-sm font-medium text-muted-foreground">{person.name}</p>
+									<p class="truncate font-mono text-xs text-muted-foreground tabular-nums">
+										{person.number}
+									</p>
+								</div>
+								<span class="shrink-0 text-xs text-muted-foreground">
+									{nonEmployedReason(day)}
+								</span>
+							</div>
+						{:else if day.entryId != null || canUpload}
+							<button
+								type="button"
+								class="relative flex min-h-14 w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors hover:bg-accent/50 active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+								aria-label={describeDay(day, `${person.name} · ${selectedDay}`, timeZone, ctx.t)}
+								aria-haspopup="dialog"
+								onclick={() => openDay(day, person)}
+							>
+								<div class="flex min-w-0 flex-1 flex-col gap-1">
+									<div class="flex min-w-0 items-baseline gap-2">
+										<span class="truncate text-sm font-medium">{person.name}</span>
+										<span class="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+											{person.number}
+										</span>
+									</div>
+									{@render mobileDaySummary(day)}
+								</div>
+								<span class="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+									{#if day.entryId == null}
+										<span>{ctx.t('roster.add_day')}</span>
+										<Icon name="lucide:plus" class="size-4" />
+									{:else}
+										<Icon name="lucide:chevron-right" class="size-4" />
+									{/if}
+								</span>
+								{#if day.entryId != null}<ApprovalAccent
+										{ctx}
+										row={entryById.get(day.entryId)}
+									/>{/if}
+							</button>
+						{:else}
+							<Popover.Root>
+								<Popover.Trigger
+									class="relative flex min-h-14 w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors hover:bg-accent/50 active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+									aria-label={briefDayLabel(day, `${person.name} · ${selectedDay}`)}
+								>
+									<div class="flex min-w-0 flex-1 flex-col gap-1">
+										<div class="flex min-w-0 items-baseline gap-2">
+											<span class="truncate text-sm font-medium">{person.name}</span>
+											<span class="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+												{person.number}
+											</span>
+										</div>
+										{@render mobileDaySummary(day)}
+									</div>
+									<Icon name="lucide:info" class="size-4 shrink-0 text-muted-foreground" />
+								</Popover.Trigger>
+								<Popover.Content align="end" max_width={360} class="wrap-anywhere text-xs">
+									{describeDay(day, `${person.name} · ${selectedDay}`, timeZone, ctx.t)}
+								</Popover.Content>
+							</Popover.Root>
 						{/if}
-						{#each visibleDates as date (date)}
-							{@const day = loading ? null : boardIndex.day(person, date)}
-							<td class={cn('border-b p-0.5', date === today && 'bg-brand/5')}>
-								{#if day == null}
-									<span
-										class="block h-14 w-full animate-pulse rounded-sm bg-muted motion-reduce:animate-none"
-									></span>
-								{:else}
-									<button
-										type="button"
-										class={cn(
-											'relative block h-14 w-full rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-											day.employed
-												? 'cursor-pointer hover:ring-1 hover:ring-ring'
-												: day.left != null
-													? 'cursor-help'
-													: 'cursor-default'
-										)}
-										{@attach ctx.ui.landmarks?.anchor(
-											guideDay?.person === person.id && guideDay.date === date ? 'day' : undefined
-										)}
-										aria-label={briefDayLabel(day, `${person.name} · ${date}`)}
-										aria-haspopup={day.employed ? 'dialog' : undefined}
-										disabled={!day.employed}
-										onpointerenter={(e) => hydrateTip(e.currentTarget, day, person, date)}
-										onfocus={(e) => hydrateTip(e.currentTarget, day, person, date)}
-										onclick={() => openDay(day, person)}
-									>
-										<DayCell {ctx} {day} />
-										{#if day.entryId != null}<ApprovalAccent
-												{ctx}
-												row={entryById.get(day.entryId)}
-											/>{/if}
-									</button>
+					{/each}
+				</div>
+			</Scroll>
+		</div>
+
+		<div class="hidden min-h-0 min-w-0 flex-1 flex-col @xl:flex">
+			<Scroll
+				name={ctx.t('roster.board_scroll_name')}
+				axis="both"
+				size="fill"
+				fade={false}
+				class="rounded-lg border bg-card [overflow-anchor:none]"
+			>
+				<table
+					class="table-fixed border-separate border-spacing-0 text-left text-xs"
+					style:width={`${PERSON_REM + dates.length * DAY_REM}rem`}
+					aria-busy={loading}
+					aria-label={ctx.t('roster.board_scroll_name')}
+				>
+					<colgroup>
+						<col style:width={`${PERSON_REM}rem`} />
+						{#if grid.cols.on}<col style:width={`${grid.cols.before}px`} />{/if}
+						{#each visibleDates as date (date)}<col style:width={`${DAY_REM}rem`} />{/each}
+						{#if grid.cols.on && grid.cols.after > 0}<col
+								style:width={`${grid.cols.after}px`}
+							/>{/if}
+					</colgroup>
+					<thead>
+						<tr>
+							<th
+								scope="col"
+								class="sticky top-0 left-0 z-30 border-r border-b bg-card px-3 py-1.5 text-left"
+							>
+								<span class="block font-medium">{ctx.t('roster.person')}</span>
+								<span class="block text-micro text-muted-foreground">
+									{ctx.t('roster.plan_recorded')} · {ctx.t('component.work_day_actual')}
+								</span>
+							</th>
+							{#if grid.cols.on}
+								<th
+									aria-hidden="true"
+									class="border-0! p-0!"
+									style:width={`${grid.cols.before}px`}
+									{@attach grid.cols.anchor}
+								></th>
+							{/if}
+							{#each visibleDates as date (date)}
+								{@const holiday = holidayByDate.get(date)}
+								{@const wd = boardIndex.weekday(date)}
+								<th
+									scope="col"
+									class={cn(
+										'sticky top-0 z-20 h-10 border-b bg-card text-center font-medium',
+										(wd === 0 || wd === 6) && 'bg-muted',
+										// a tint is an image over the solid colour: rows scroll beneath this header
+										(holiday != null || date === today) && 'bg-linear-to-b',
+										holiday != null && 'from-warning/10 to-warning/10',
+										date === today && 'from-brand/10 to-brand/10',
+										date < today && 'text-muted-foreground'
+									)}
+								>
+									{#if holiday != null}
+										<Tooltip text={holiday}>
+											{#snippet trigger({ props })}
+												<button
+													{...props}
+													type="button"
+													aria-label={`${date} · ${holiday}`}
+													class="flex size-full flex-col items-center justify-center rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+												>
+													<span class="block text-meta">
+														{ctx.t('roster.public_holiday_mark')}
+													</span>
+													<span class="block tabular-nums">{Number(date.slice(8, 10))}</span>
+												</button>
+											{/snippet}
+										</Tooltip>
+									{:else}
+										<span class="block text-meta">{WEEKDAY_LETTERS[wd]}</span>
+										<span class="block tabular-nums">{Number(date.slice(8, 10))}</span>
+									{/if}
+								</th>
+							{/each}
+							{#if grid.cols.on && grid.cols.after > 0}
+								<th aria-hidden="true" class="border-0! p-0!" style:width={`${grid.cols.after}px`}
+								></th>
+							{/if}
+						</tr>
+					</thead>
+					<tbody>
+						{#if grid.rows.on}
+							<tr aria-hidden="true" {@attach grid.rows.anchor}>
+								<td
+									colspan={visibleColSpan}
+									class="border-0! p-0! leading-none"
+									style:height={`${grid.rows.before}px`}
+								></td>
+							</tr>
+						{/if}
+						{#each grid.rows.slice(rows) as person (person.id)}
+							<tr>
+								<th
+									scope="row"
+									class="sticky left-0 z-10 border-r border-b bg-card px-3 py-1.5 text-left font-normal"
+								>
+									<span class="block truncate font-mono tabular-nums">{person.number}</span>
+									<span class="block truncate text-micro text-muted-foreground">{person.name}</span>
+								</th>
+								{#if grid.cols.on}
+									<td aria-hidden="true" class="border-0! p-0!"></td>
 								{/if}
-							</td>
+								{#each visibleDates as date (date)}
+									{@const day = loading ? null : boardIndex.day(person, date)}
+									<td class={cn('border-b p-0.5', date === today && 'bg-brand/5')}>
+										{#if day == null}
+											<span
+												class="block h-14 w-full animate-pulse rounded-sm bg-muted motion-reduce:animate-none"
+											></span>
+										{:else if day.employed}
+											<button
+												type="button"
+												class="relative block h-14 w-full cursor-pointer rounded-sm hover:ring-1 hover:ring-ring active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+												{@attach ctx.ui.landmarks?.anchor(
+													guideDay?.person === person.id && guideDay.date === date
+														? 'day'
+														: undefined
+												)}
+												aria-label={briefDayLabel(day, `${person.name} · ${date}`)}
+												aria-haspopup="dialog"
+												onpointerenter={(e) => hydrateTip(e.currentTarget, day, person, date)}
+												onfocus={(e) => hydrateTip(e.currentTarget, day, person, date)}
+												onclick={() => openDay(day, person)}
+											>
+												<DayCell {ctx} {day} />
+												{#if day.entryId != null}<ApprovalAccent
+														{ctx}
+														row={entryById.get(day.entryId)}
+													/>{/if}
+											</button>
+										{:else}
+											{@const reason = nonEmployedReason(day)}
+											<Tooltip text={`${person.name} · ${date} · ${reason}`}>
+												{#snippet trigger({ props })}
+													<button
+														{...props}
+														type="button"
+														class="relative block h-14 w-full rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+														aria-label={`${person.name} · ${date} · ${reason}`}
+													>
+														<DayCell {ctx} {day} />
+													</button>
+												{/snippet}
+											</Tooltip>
+										{/if}
+									</td>
+								{/each}
+								{#if grid.cols.on && grid.cols.after > 0}
+									<td aria-hidden="true" class="border-0! p-0!"></td>
+								{/if}
+							</tr>
 						{/each}
-						{#if grid.cols.on && grid.cols.after > 0}
-							<td aria-hidden="true" class="border-0! p-0!"></td>
+						{#if grid.rows.on && grid.rows.after > 0}
+							<tr aria-hidden="true">
+								<td
+									colspan={visibleColSpan}
+									class="border-0! p-0! leading-none"
+									style:height={`${grid.rows.after}px`}
+								></td>
+							</tr>
 						{/if}
-					</tr>
-				{/each}
-				{#if grid.rows.on && grid.rows.after > 0}
-					<tr aria-hidden="true">
-						<td
-							colspan={visibleColSpan}
-							class="border-0! p-0! leading-none"
-							style:height={`${grid.rows.after}px`}
-						></td>
-					</tr>
-				{/if}
-			</tbody>
-		</table>
-	</Scroll>
+					</tbody>
+				</table>
+			</Scroll>
+		</div>
+	</div>
 {/snippet}
 
 {#if creating != null}

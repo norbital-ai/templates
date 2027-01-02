@@ -14,11 +14,12 @@
 		Image,
 		Input,
 		Picker,
+		RowMenu,
 		SegmentedControl,
 		type SegmentedOption,
 		Sheet,
-		Spinner,
 		Table,
+		type ToolbarItem,
 		use_act
 	} from '@norbital-ai/ui';
 	import { Bound, Cluster, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
@@ -379,6 +380,54 @@
 		});
 		editDraft = null;
 	}
+
+	const toolbarActions = $derived.by<readonly ToolbarItem<TableRow>[]>(() => {
+		const list: ToolbarItem<TableRow>[] = [];
+		if (canEdit) {
+			list.push(
+				{
+					icon: 'lucide:check',
+					name: t('bim_bench.approve_selected'),
+					description: t('bim_bench.approve_selected_desc'),
+					requires_selection: true,
+					disabled: noProposals,
+					run: (selected) => decideSelected(selected, 'approve')
+				},
+				{
+					icon: 'lucide:x',
+					name: t('bim_bench.reject_selected'),
+					description: t('bim_bench.reject_selected_desc'),
+					requires_selection: true,
+					disabled: noProposals,
+					run: (selected) => decideSelected(selected, 'reject')
+				}
+			);
+		}
+		if (canCreateItem) {
+			list.push({
+				icon: 'lucide:plus',
+				name: t('bim_step.new_matrix_title'),
+				run: () => onOpenNewItem(null)
+			});
+		}
+		if (canRerun) {
+			list.push({
+				icon: 'lucide:refresh-cw',
+				name: t('bim_bench.rerun_classify'),
+				disabled: () => (busy ? t('bim_workflow.step1_running_title') : null),
+				run: () => onRerun()
+			});
+		}
+		if (onDownloadCleanIfc) {
+			list.push({
+				icon: 'lucide:download',
+				name: t('bim_step.download_clean_ifc'),
+				disabled: () => (cleaningIfc ? t('bim_workflow.step1_running_title') : null),
+				run: () => onDownloadCleanIfc()
+			});
+		}
+		return list;
+	});
 </script>
 
 {#snippet filterControl()}
@@ -390,54 +439,6 @@
 			label={t('bim_bench.lens_classify')}
 		/>
 	{/if}
-{/snippet}
-
-{#snippet trailingTools()}
-	<Inline gap="xs" align="center">
-		{#if canCreateItem}
-			<Button
-				size="icon"
-				variant="outline"
-				aria-label={t('bim_step.new_matrix_title')}
-				hint={t('bim_step.new_matrix_title')}
-				onclick={() => onOpenNewItem(null)}
-			>
-				<Icon name="lucide:plus" class="size-3.5" />
-			</Button>
-		{/if}
-		{#if canRerun}
-			<Button
-				size="icon"
-				variant="outline"
-				disabled={busy}
-				aria-label={t('bim_bench.rerun_classify')}
-				hint={t('bim_bench.rerun_classify')}
-				onclick={onRerun}
-			>
-				{#if busy}
-					<Spinner class="size-3.5" />
-				{:else}
-					<Icon name="lucide:refresh-cw" class="size-3.5" />
-				{/if}
-			</Button>
-		{/if}
-		{#if onDownloadCleanIfc}
-			<Button
-				size="icon"
-				variant="outline"
-				disabled={cleaningIfc}
-				aria-label={t('bim_step.download_clean_ifc')}
-				hint={t('bim_step.download_clean_ifc')}
-				onclick={onDownloadCleanIfc}
-			>
-				{#if cleaningIfc}
-					<Spinner class="size-3.5" />
-				{:else}
-					<Icon name="lucide:download" class="size-3.5" />
-				{/if}
-			</Button>
-		{/if}
-	</Inline>
 {/snippet}
 
 {#snippet assetCell({ row }: { row: TableRow })}
@@ -488,64 +489,28 @@
 
 {#snippet rowActions(row: TableRow)}
 	{@const item = row.raw}
-	{@const active = focusedKey === item.id}
-	<div class="flex items-center px-1">
-		{#if item.status === 'proposal' && canEdit}
-			<Button
-				size="icon"
-				variant="ghost"
-				disabled={decider.pending}
-				aria-label={t('bim_step.approve')}
-				hint={t('bim_step.approve')}
-				onclick={(e) => {
-					e.stopPropagation();
-					decideProposal(item, 'approve');
-				}}
-			>
-				<Icon name="lucide:check" class="size-3.5 text-tone-success-text" />
-			</Button>
-			<Button
-				size="icon"
-				variant="ghost"
-				disabled={decider.pending}
-				aria-label={t('bim_step.reject')}
-				hint={t('bim_step.reject')}
-				onclick={(e) => {
-					e.stopPropagation();
-					decideProposal(item, 'reject');
-				}}
-			>
-				<Icon name="lucide:x" class="size-3.5 text-tone-destructive-text" />
-			</Button>
-		{/if}
-		<Button
-			size="icon"
-			variant={active ? 'secondary' : 'ghost'}
-			disabled={item.express_ids.length === 0}
-			aria-label={t('bim_review.inspect_3d')}
-			hint={t('bim_review.inspect_3d')}
-			onclick={(e) => {
-				e.stopPropagation();
-				onHighlight(item.express_ids, item.label, item.id);
-			}}
-		>
-			<Icon name="lucide:eye" class="size-3.5" />
-		</Button>
-		{#if canEdit && item.status !== 'proposal'}
-			<Button
-				size="icon"
-				variant="ghost"
-				aria-label={t('bim_bench.reclassify')}
-				hint={t('bim_bench.reclassify')}
-				onclick={(e) => {
-					e.stopPropagation();
-					openEditorFor(item);
-				}}
-			>
-				<Icon name="lucide:pencil" class="size-3.5" />
-			</Button>
-		{/if}
-	</div>
+	{@const actions = [
+		...(item.status === 'proposal' && canEdit && !decider.pending
+			? [
+					{ label: t('bim_step.approve'), run: () => decideProposal(item, 'approve') },
+					{ label: t('bim_step.reject'), run: () => decideProposal(item, 'reject') }
+				]
+			: []),
+		...(item.express_ids.length > 0
+			? [
+					{
+						label: t('bim_review.inspect_3d'),
+						run: () => onHighlight(item.express_ids, item.label, item.id)
+					}
+				]
+			: []),
+		...(canEdit && item.status !== 'proposal'
+			? [{ label: t('bim_bench.reclassify'), run: () => openEditorFor(item) }]
+			: [])
+	]}
+	{#if actions.length > 0}
+		<RowMenu {ctx} {actions} />
+	{/if}
 {/snippet}
 
 <Stack gap="xs" size="fill">
@@ -574,7 +539,6 @@
 			hint={t('bim_costing.assets_empty')}
 		/>
 	{:else}
-		{@render filterControl()}
 		<Bound size="fill">
 			<Table
 				{ctx}
@@ -592,28 +556,9 @@
 				toolbar={{
 					title: false,
 					description: false,
-					actions: canEdit
-						? [
-								{
-									icon: 'lucide:check',
-									name: t('bim_bench.approve_selected'),
-									description: t('bim_bench.approve_selected_desc'),
-									requires_selection: true,
-									disabled: noProposals,
-									run: (selected) => decideSelected(selected, 'approve')
-								},
-								{
-									icon: 'lucide:x',
-									name: t('bim_bench.reject_selected'),
-									description: t('bim_bench.reject_selected_desc'),
-									requires_selection: true,
-									disabled: noProposals,
-									run: (selected) => decideSelected(selected, 'reject')
-								}
-							]
-						: false,
+					actions: toolbarActions.length > 0 ? toolbarActions : false,
+					controls: filterControl,
 					filter: false,
-					trailing: trailingTools,
 					select: canEdit,
 					export: false,
 					new: false
@@ -705,6 +650,9 @@
 							<Input
 								id={`${uid}-ifc-class`}
 								value={draft.ifcClass}
+								autocapitalize="none"
+								autocorrect="off"
+								spellcheck={false}
 								oninput={(e) => patchEditDraft({ ifcClass: e.currentTarget.value })}
 								disabled={!canEdit || item.status === 'proposal'}
 								class="font-mono text-xs"
@@ -729,6 +677,9 @@
 							<Input
 								id={`${uid}-service`}
 								value={draft.service}
+								autocapitalize="none"
+								autocorrect="off"
+								spellcheck={false}
 								oninput={(e) => patchEditDraft({ service: e.currentTarget.value })}
 								disabled={!canEdit || item.status === 'proposal'}
 								placeholder={t('bim_review.service_placeholder')}
@@ -737,30 +688,34 @@
 						</FieldControl>
 					</Grid>
 				{/if}
-
-				<Cluster justify="between" align="center" gap="xs">
-					{#if item.mapping}
-						{@const mappingId = item.mapping.id}
-						<Button variant="ghost" onclick={() => ctx.open('asset_mappings', mappingId)}>
-							<Icon name="lucide:arrow-up-right" class="size-3.5" />
-							{t('bim_review.open_record')}
-						</Button>
-					{:else}
-						<span></span>
-					{/if}
-					<Cluster gap="xs">
-						<Button variant="ghost" onclick={() => (editDraft = null)}>
-							{t('bim_step.cancel')}
-						</Button>
-						{#if canEdit && item.status !== 'proposal'}
-							<Button variant="brand" onclick={saveEdit}>
-								<Icon name="lucide:check" class="size-3.5" />
-								{t('bim_step.save_item')}
-							</Button>
-						{/if}
-					</Cluster>
-				</Cluster>
 			</Stack>
 		</Bound>
 	{/if}
+	{#snippet footer()}
+		{#if editingItem && editDraft}
+			{@const item = editingItem}
+			<Cluster justify="between" align="center" gap="xs" class="w-full">
+				{#if item.mapping}
+					{@const mappingId = item.mapping.id}
+					<Button variant="ghost" onclick={() => ctx.open('asset_mappings', mappingId)}>
+						<Icon name="lucide:arrow-up-right" class="size-3.5" />
+						{t('bim_review.open_record')}
+					</Button>
+				{:else}
+					<span></span>
+				{/if}
+				<Cluster gap="xs">
+					<Button variant="ghost" onclick={() => (editDraft = null)}>
+						{t('bim_step.cancel')}
+					</Button>
+					{#if canEdit && item.status !== 'proposal'}
+						<Button variant="brand" onclick={saveEdit}>
+							<Icon name="lucide:check" class="size-3.5" />
+							{t('bim_step.save_item')}
+						</Button>
+					{/if}
+				</Cluster>
+			</Cluster>
+		{/if}
+	{/snippet}
 </Sheet>

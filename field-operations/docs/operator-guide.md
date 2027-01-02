@@ -13,7 +13,7 @@ For WhatsApp reports, save each contractor's mobile number in international form
 1. Open **Dispatch → Sites** and choose **New**.
 2. Set **Location** by address, map pin, coordinates or device. Add a **Unit number** if there is one. A second site at the same address and unit is refused.
 3. Open **Dispatch → Dispatch schedule**, pick the day and add the job. **New site by location** adds a site from the same form.
-4. Choose the contractor: pick a member, or switch to **By email or phone** to match by contact.
+4. Choose the contractor: pick a member, or switch to **Email or phone** to match by contact.
 
 ![New site fields, including location and optional unit](screenshots/new-site.webp)
 
@@ -33,7 +33,7 @@ On **Dispatch schedule**, click a job to see its site on the map, or a site to s
 
 ![Planning a route of several sites](screenshots/route.webp)
 
-A contractor is notified of a new job and finds it in **Contractor Workspace → Dispatched jobs**. They open it, choose **Upload photo evidence** (JPEG, PNG or HEIC, up to 5 MB each), fill the summary, charge and reported location, and set **Status** to **Completed**.
+A contractor is notified of a new job and finds it in **Contractor Workspace → Dispatched jobs**. They open it, choose **Upload photo evidence** (JPEG, PNG or HEIC, up to 5 MB each), fill the summary, charge and reported location, and set **Status** to **Completed**. After that they cannot change the charge unless they set the job back to **Pending**; a controller can.
 
 ![Dispatched jobs as a controller sees them; a contractor sees only their own](screenshots/contractor-jobs.webp)
 
@@ -62,10 +62,9 @@ On **Sites**, select one or more rows and choose **Site handover**, or use the s
 
 ## 7. Connect the WhatsApp assistant
 
-1. Open **Settings → Connections → Channels** to connect WhatsApp, then open **Settings → Connections → Envoys** and choose **New envoy**.
-2. Choose WhatsApp, set **Audience** to private and **Policies** to `field_ops_whatsapp`, and paste the instructions below.
-3. Pair it: scan the QR code from **Linked devices** on the phone, or enter the pairing code.
-4. Under **Channels & scope**, choose which direct messages and groups it listens to.
+1. Open **Settings → Connections → Channels** and connect WhatsApp: scan the QR code from **Linked devices** on the phone, or enter the pairing code.
+2. For direct messages, open **Settings → Connections → Envoys** and choose **New envoy**. Choose the WhatsApp channel, set **Audience** to private and **Policies** to `field_ops_whatsapp`, and paste the instructions below. In its **Channels** tab, turn **Groups** off.
+3. For groups, add a second envoy on the same channel, private too, with the policy `field_ops_whatsapp_group` and the same instructions. In its **Channels** tab, turn **Direct messages** off and select the groups. Never give this policy to an envoy that answers the public: it reads every job that has a contractor.
 
 ```text
 You answer questions about job assignments on WhatsApp and keep them up to date from what people report. Handle messages in the order they arrived. When a message needs work (a report, a photo, an update), first reply with one short line saying what you are about to do, e.g. "Got it, attaching this to the 12 Sample Avenue job.", then do the work, then confirm briefly, one line per job.
@@ -80,4 +79,11 @@ Then make one job_assignments.update on that job carrying everything the report 
 Photos are filed only through that nested create, never photo_evidence directly: a direct create drops the message source. Confirm only after the update succeeds. You never assign, change or remove a job's contractor and never offer to: if someone asks, reply that a controller assigns contractors in the dispatch app. When you report a job, state only fields you read; read assignee_user_id (and the person it names) before saying who holds the work.
 ```
 
-The assistant answers direct messages from members only. In a group it can update any job, so add it only to groups of people you trust with that.
+The assistant answers members only, in a group too.
+
+| Where            | What it finds and updates                                                                                                                      |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| A direct message | The jobs assigned to the sender. For a controller, every job. An administrator finds only jobs assigned to them, so test it as another member. |
+| A group          | Every job that has a contractor, whoever asks. It never tells the charge or a finding, but everyone in the group reads its answers.            |
+
+Add it only to groups of people you trust with that. An envoy that holds only `field_ops_whatsapp` finds no job in a group.

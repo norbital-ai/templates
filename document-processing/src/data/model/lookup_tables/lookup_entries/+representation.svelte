@@ -59,6 +59,9 @@
 							<Input
 								id={`${prefix}-k-${index}`}
 								value={pair.key}
+								autocapitalize="none"
+								autocorrect="off"
+								spellcheck={false}
 								{disabled}
 								oninput={(event) => {
 									const next = pairs.with(index, { ...pair, key: event.currentTarget.value });
@@ -119,7 +122,8 @@
 				<li class="py-1.5">
 					<Inline gap="md" align="baseline" justify="between">
 						<span class="text-muted-foreground min-w-0 break-words">{pair.key}</span>
-						<span class="shrink-0 font-medium tabular-nums">{pair.value}</span>
+						<span class="min-w-0 text-right font-medium break-words tabular-nums">{pair.value}</span
+						>
 					</Inline>
 				</li>
 			{/each}

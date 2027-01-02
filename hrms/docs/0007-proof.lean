@@ -289,7 +289,7 @@ theorem marks_enough (due : R → Nat → K → Int) (s : State R K) (seen : R) 
         omega
     · have : ¬ m ≤ s.closed := by omega
       simp [own, lt, this]
-/-- One changed month without a mark stays wrong, and nothing says so. This is why a full pass runs before a close. -/
+/-- One changed month without a mark stays wrong, and nothing says so. So none is marked: a run works out every month. -/
 theorem missed_mark_stays_wrong (due : R → Nat → K → Int) (s : State R K) (seen : R) (marked : Nat → Bool)
     (m : Nat) (k : K) (h : m < s.closed) (missed : marked m = false) (changed : due seen m k ≠ s.paid m k) :
     (closeMarked due s seen marked).paid m k ≠ due seen m k := by

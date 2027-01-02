@@ -5,6 +5,8 @@
 		Button,
 		Checkbox,
 		Editor,
+		FieldControl,
+		Icon,
 		Section,
 		confirm_action,
 		download_blob
@@ -348,11 +350,11 @@
 			{#if partner !== null && s.by === 'here'}<p class="text-sm font-medium">
 					{ctx.t('annual.scope')} · {tax.company.name}
 				</p>{/if}
-			<Grid minimum="compact">
+			<Grid as="dl" minimum="compact" data-metrics>
 				{#each [[ctx.t('annual.people'), eligible.length + ' / ' + people.length], [ctx.t('annual.slips'), tax.slips], [ctx.t('annual.pay'), currency + ' ' + fmt(eligible.reduce((sum, p) => sum + pay(law.code, p), 0))], [ctx.t('annual.tax'), currency + ' ' + fmt(eligible.reduce((sum, p) => sum + withheld(law.code, p), 0))]] as stat}
 					<div class="min-w-0">
-						<div class="text-xs text-muted-foreground">{stat[0]}</div>
-						<div class="break-words font-medium tabular-nums">{stat[1]}</div>
+						<dt class="text-xs text-muted-foreground">{stat[0]}</dt>
+						<dd class="break-words font-medium tabular-nums">{stat[1]}</dd>
 					</div>
 				{/each}
 			</Grid>
@@ -419,13 +421,15 @@
 						{#if writeCtx !== null && !matching}
 							{@const w = writeCtx}
 							{@const unfit = s.problems.length > 0 || versions.loading || !!versions.error}
-							<label class="flex items-start gap-2 text-sm">
+							<label class="flex min-h-11 cursor-pointer items-start gap-2.5 py-2 text-sm">
 								<Checkbox
+									class="relative top-0.5 shrink-0"
 									checked={step.kind === 'approved'}
 									disabled={running || unfit}
 									on_checked_change={(on) =>
 										(held = on ? { kind: 'approved', of: print } : { kind: 'reviewing' })}
-								/>{ctx.t('annual.ack')}
+								/>
+								<span>{ctx.t('annual.ack')}</span>
 							</label>
 							{@render act(
 								ctx.t(current ? 'annual.amend' : 'annual.generate'),
@@ -449,12 +453,14 @@
 									{#each batch.picked as one (one.employee)}<p class="text-sm">
 											{one.file.name} → {one.name}
 										</p>{/each}
-									<label class="flex gap-2 text-sm">
+									<label class="flex min-h-11 cursor-pointer items-start gap-2.5 py-2 text-sm">
 										<Checkbox
+											class="relative top-0.5 shrink-0"
 											disabled={running}
 											checked={batch.verified}
 											on_checked_change={(verified) => (held = { ...batch, verified })}
-										/>{ctx.t('annual.approve')}
+										/>
+										<span>{ctx.t('annual.approve')}</span>
 									</label>
 									{@render act(
 										ctx.t('annual.distribute') + ' · ' + batch.picked.length,
@@ -470,26 +476,26 @@
 						<Section title={ctx.t('annual.receipt')} name="annual_receipt" icon="lucide:receipt">
 							<Stack gap="sm">
 								<Grid minimum="compact">
-									<div>
-										<p class="text-xs text-muted-foreground">{ctx.t('annual.number')}</p>
+									<FieldControl id="annual-receipt-reference" label={ctx.t('annual.number')}>
 										<Editor
 											{ctx}
+											id="annual-receipt-reference"
 											name="reference"
 											kind={{ kind: 'text' }}
 											value={receipt.reference}
 											on_change={(v) => (held = { ...receipt, reference: String(v ?? '') })}
 										/>
-									</div>
-									<div>
-										<p class="text-xs text-muted-foreground">{ctx.t('annual.date')}</p>
+									</FieldControl>
+									<FieldControl id="annual-receipt-date" label={ctx.t('annual.date')}>
 										<Editor
 											{ctx}
+											id="annual-receipt-date"
 											name="filed_on"
 											kind={{ kind: 'date' }}
 											value={receipt.filed || null}
 											on_change={(v) => (held = { ...receipt, filed: String(v ?? '') })}
 										/>
-									</div>
+									</FieldControl>
 								</Grid>
 								<Cluster gap="sm">
 									{@render act(receipt.receipt?.name ?? ctx.t('annual.add'), () => attach(receipt))}
@@ -512,31 +518,37 @@
 
 		{#if history.length}
 			<Section name="annual_versions" title={ctx.t('annual.history')} icon="lucide:history">
-				{#each history as item (item.id)}
-					<div class="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-						<span>
-							{ctx.t('annual.version')}
-							{item.version} · {item.filed_on ?? ctx.t('annual.unfiled')}
-							{item.reference ?? ''}
-						</span>
-						<Cluster gap="sm">
-							<a
-								class="font-medium underline underline-offset-4"
-								href={ctx.file_url(item.archive)}
-								download
-							>
-								{ctx.t('annual.download')}
-							</a>
-							{#if item.receipt}<a
-									class="font-medium underline underline-offset-4"
-									href={ctx.file_url(item.receipt)}
+				<Stack gap="xs">
+					{#each history as item (item.id)}
+						<div class="flex flex-col gap-2 rounded-md border border-border p-3 text-sm">
+							<span class="font-medium tabular-nums">
+								{ctx.t('annual.version')}
+								{item.version} · {item.filed_on ?? ctx.t('annual.unfiled')}
+								{item.reference ?? ''}
+							</span>
+							<Stack gap="xs">
+								<a
+									class="flex min-h-11 items-center justify-between gap-2 rounded-md border border-input bg-background px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent active:bg-muted"
+									href={ctx.file_url(item.archive)}
 									download
 								>
-									{ctx.t('annual.onfile')}
-								</a>{/if}
-						</Cluster>
-					</div>
-				{/each}
+									<span>{ctx.t('annual.download')}</span>
+									<Icon name="lucide:download" class="size-4 shrink-0 text-muted-foreground" />
+								</a>
+								{#if item.receipt}
+									<a
+										class="flex min-h-11 items-center justify-between gap-2 rounded-md border border-input bg-background px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent active:bg-muted"
+										href={ctx.file_url(item.receipt)}
+										download
+									>
+										<span>{ctx.t('annual.onfile')}</span>
+										<Icon name="lucide:file-text" class="size-4 shrink-0 text-muted-foreground" />
+									</a>
+								{/if}
+							</Stack>
+						</div>
+					{/each}
+				</Stack>
 			</Section>
 		{/if}
 		{#if doing.phase.status === 'running'}<p role="status" class="text-sm">

@@ -93,6 +93,8 @@ export default messages({
 	'app.provider.confirm_shift': 'Confirm shift',
 	'app.provider.decline_shift': 'Report unavailable',
 	'app.provider.route_title': 'Daily route',
+	'app.provider.up_next': 'Up next',
+	'app.provider.in_progress_now': 'In progress now',
 	'app.provider.route_start': 'Open route in Maps',
 	'app.provider.route_truncated': 'Maps route includes the first 10 stops.',
 	'app.provider.route_description':
@@ -122,6 +124,12 @@ export default messages({
 	'app.portal.open_slots_next': '{count} open times · next on {day}',
 	'app.portal.verify_to_book':
 		'Verify your mobile number to select an exact time and confirm your booking.',
+	'app.portal.verify_to_book_selected':
+		'Selected: {service}. Verify your mobile number below to pick a time.',
+	'app.portal.prev_days': 'Previous dates',
+	'app.portal.next_days': 'Next dates',
+	'app.portal.rating_poor': 'Poor',
+	'app.portal.rating_excellent': 'Excellent',
 	'app.portal.verify_to_see': 'Verify your mobile number to view your scheduled appointments.',
 	'app.portal.service': 'Service',
 	'app.portal.repeat': 'Frequency',

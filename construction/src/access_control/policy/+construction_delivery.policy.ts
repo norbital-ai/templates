@@ -7,14 +7,17 @@ export default policy({
 	description:
 		'Delivery writes for projects, BIM files, WBS tasks, polymorphic activities, contacts, and WhatsApp/email coordination messages.',
 	grants: {
-		projects: { read: true, create: {}, update: { moves: 'all' } },
-		cost_estimates: {
+		projects: {
 			read: true,
+			create: {},
 			update: {
-				fields: ['status'],
-				moves: { status: ['draft->void', 'reviewed->void', 'baselined->void'] }
+				fields: {
+					exclude: ['bim_summary', 'bim_compliance', 'bim_status', 'bim_revision', 'bim_error']
+				},
+				moves: 'all'
 			}
 		},
+		cost_estimates: { read: true },
 		project_files: {
 			read: true,
 			create: {},

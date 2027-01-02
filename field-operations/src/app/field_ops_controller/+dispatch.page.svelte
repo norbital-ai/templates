@@ -2,8 +2,19 @@
 	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import { PlainDate, type Id, type ListRow } from '@norbital-ai/fuselage';
-	import { AppShell, Cluster, Inline, Split, Stack } from '@norbital-ai/ui/layout';
-	import { toast, Badge, Board, Button, Icon, Map, Sheet, TimeInput } from '@norbital-ai/ui';
+	import { AppShell, Bound, Cluster, Split, Stack } from '@norbital-ai/ui/layout';
+	import {
+		toast,
+		Badge,
+		Board,
+		Button,
+		format,
+		Icon,
+		Map,
+		Sheet,
+		Surface,
+		TimeInput
+	} from '@norbital-ai/ui';
 
 	type Focus = {
 		readonly model: 'job_assignments' | 'sites';
@@ -31,6 +42,7 @@
 	);
 
 	let focus = $state<Focus | null>(null);
+	let pane = $state<0 | 1>(0);
 	watch(
 		() => date,
 		() => {
@@ -40,6 +52,9 @@
 	const toggle = (next: Focus) => {
 		focus = focus?.id === next.id ? null : next;
 	};
+	const formattedDate = $derived(
+		format({ kind: 'date' }, date, { locale: ctx.locale }) || String(date)
+	);
 
 	const daySites = $derived(
 		ctx.query.sites({
@@ -106,47 +121,32 @@
 	</Cluster>
 {/snippet}
 
-{#snippet focusControls()}
-	{#if focus !== null}
-		<Badge variant="info" class="max-w-44 truncate">{focus.label}</Badge>
-		<Button variant="outline" onclick={() => focus !== null && ctx.open(focus.model, focus.id)}>
-			{t('app.field_ops_controller.focus_open')}
-		</Button>
-		<Button variant="ghost" onclick={() => (focus = null)}>
-			{t('app.field_ops_controller.focus_show_all')}
-		</Button>
-	{/if}
-{/snippet}
-
 {#snippet card({ row }: { row: ListRow<'job_assignments'> })}
 	<Stack
 		gap="xs"
 		class={focus?.id === row.id ? 'rounded-control ring-2 ring-brand' : undefined}
 		{@attach trackJob(row)}
 	>
-		<Inline gap="xs" align="center">
-			{#if (row.open_findings ?? 0) > 0}
-				<span role="img" aria-label={t('component.suspicion_open')} class="shrink-0">
-					<Icon name="lucide:shield-alert" class="size-3.5 text-warning" />
-				</span>
-			{/if}
-			<p class="min-w-0 truncate text-sm font-medium">
-				{ctx.text(row, 'nature') ?? ctx.text(row, 'title')}
-			</p>
-		</Inline>
-		<Inline gap="xs" align="center" justify="between">
-			<p class="min-w-0 truncate text-meta">{siteById.get(row.site_id)?.name ?? '—'}</p>
-			{#if row.assignee_user_id == null}
-				<span
-					role="img"
-					aria-label={t('component.no_contractor')}
-					title={t('component.no_contractor')}
-					class="shrink-0 text-warning"
-				>
-					<Icon name="lucide:user-x" class="size-3.5" />
-				</span>
-			{/if}
-		</Inline>
+		<p class="min-w-0 truncate text-sm font-medium">
+			{ctx.text(row, 'nature') ?? ctx.text(row, 'title')}
+		</p>
+		<p class="min-w-0 truncate text-meta">{siteById.get(row.site_id)?.name ?? '—'}</p>
+		{#if (row.open_findings ?? 0) > 0 || row.assignee_user_id == null}
+			<Cluster gap="xs" align="center">
+				{#if (row.open_findings ?? 0) > 0}
+					<Badge variant="warning">
+						<Icon name="lucide:shield-alert" class="size-3" />
+						{t('app.field_ops_controller.open_findings_count', { count: row.open_findings ?? 0 })}
+					</Badge>
+				{/if}
+				{#if row.assignee_user_id == null}
+					<Badge variant="warning">
+						<Icon name="lucide:user-x" class="size-3" />
+						{t('component.unassigned')}
+					</Badge>
+				{/if}
+			</Cluster>
+		{/if}
 	</Stack>
 {/snippet}
 
@@ -157,10 +157,59 @@
 >
 	{#snippet actions()}{@render dayPicker()}{/snippet}
 	<Stack gap="sm" size="fill">
+		{#if day !== clock.today || focus !== null}
+			<Bound>
+				<Stack gap="xs">
+					{#if day !== clock.today}
+						<Surface tone="subtle" padding="xs" radius="control">
+							<Cluster justify="between" align="center" gap="xs">
+								<Badge variant="info">
+									<Icon name="lucide:calendar" class="size-3" />
+									{t('app.field_ops_controller.viewing_date', { date: formattedDate })}
+								</Badge>
+								<Button variant="ghost" onclick={() => (day = clock.today)}>
+									{t('app.field_ops_controller.today')}
+								</Button>
+							</Cluster>
+						</Surface>
+					{/if}
+					{#if focus !== null}
+						<Surface tone="subtle" padding="xs" radius="control">
+							<Cluster justify="between" align="center" gap="xs">
+								<Badge variant="info" class="max-w-44 truncate">{focus.label}</Badge>
+								<Cluster gap="xs" align="center">
+									<Button
+										variant="outline"
+										onclick={() => focus !== null && ctx.open(focus.model, focus.id)}
+									>
+										{t('app.field_ops_controller.focus_open')}
+									</Button>
+									<Button
+										variant="outline"
+										class="@[40rem]:hidden"
+										onclick={() => (pane = pane === 0 ? 1 : 0)}
+									>
+										<Icon name={pane === 0 ? 'lucide:map-pin' : 'lucide:kanban'} class="size-3.5" />
+										{pane === 0
+											? t('app.field_ops_controller.focus_show_map')
+											: t('app.field_ops_controller.focus_show_board')}
+									</Button>
+									<Button variant="ghost" onclick={() => (focus = null)}>
+										{t('app.field_ops_controller.focus_show_all')}
+									</Button>
+								</Cluster>
+							</Cluster>
+						</Surface>
+					{/if}
+				</Stack>
+			</Bound>
+		{/if}
 		<Split
+			bind:active={pane}
 			ratio="wide"
 			collapse="switch"
 			switch_labels={[t('app.field_ops_controller.tab_dispatch'), t('component.section_map')]}
+			switch_badges={[focus?.model === 'sites' && pane === 1, focus !== null && pane === 0]}
 			gap="md"
 			size="fill"
 		>
@@ -179,7 +228,6 @@
 					order_by={{ dispatched_at: 'asc' }}
 					on_open={selectJob}
 					toolbar={{
-						...(focus?.model === 'job_assignments' ? { trailing: focusControls } : {}),
 						actions: [
 							{
 								icon: 'lucide:shield-alert',
@@ -215,10 +263,7 @@
 								job_assignments: { some: { scheduled_for: { eq: date } } }
 							}}
 					on_open={selectSite}
-					toolbar={{
-						new: false,
-						...(focus?.model === 'sites' ? { trailing: focusControls } : {})
-					}}
+					toolbar={{ new: false }}
 				/>
 			{/snippet}
 		</Split>

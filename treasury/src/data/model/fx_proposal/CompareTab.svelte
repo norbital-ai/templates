@@ -173,21 +173,41 @@
 {#if snapshot.current === undefined}
 	<div aria-busy="true"><TableSkeleton /></div>
 {:else}
-	<Table
-		{ctx}
-		of={comparisonRows}
-		key="fx-proposal-comparison"
-		controlled
-		embedded
-		toolbar={false}
-		columns={[
-			{ field: 'metric', label: '', kind: { kind: 'text' } },
-			...columns.map((c) => ({
-				field: c.id,
-				label: c.name,
-				kind: { kind: 'text' as const },
-				align: 'end' as const
-			}))
-		]}
-	/>
+	<div class="compare-table">
+		<Table
+			{ctx}
+			of={comparisonRows}
+			key="fx-proposal-comparison"
+			layout="grid"
+			controlled
+			embedded
+			toolbar={false}
+			columns={[
+				{ field: 'metric', label: '', kind: { kind: 'text' } },
+				...columns.map((c) => ({
+					field: c.id,
+					label: c.name,
+					kind: { kind: 'text' as const },
+					align: 'end' as const
+				}))
+			]}
+		/>
+	</div>
 {/if}
+
+<style>
+	.compare-table :global([data-column='metric']),
+	.compare-table :global([data-column-cell='metric']) {
+		position: sticky;
+		left: 0;
+		box-shadow: inset -1px 0 0 0 var(--color-border);
+	}
+	.compare-table :global([data-column='metric']) {
+		z-index: 25;
+		background: var(--color-surface-table-header, var(--color-muted));
+	}
+	.compare-table :global([data-column-cell='metric']) {
+		z-index: 10;
+		background: var(--color-card);
+	}
+</style>

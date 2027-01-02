@@ -33,6 +33,7 @@ export default app({
 		selling_limits: { title: 'section.selling_limits', icon: 'lucide:gauge' },
 		commission: { title: 'section.commission', icon: 'lucide:percent' },
 		profiles: { title: 'section.profiles', icon: 'lucide:id-card' },
+		settlements: { title: 'section.settlements', icon: 'lucide:landmark' },
 		carriers: { title: 'section.carriers', icon: 'lucide:truck' },
 		reminders: { title: 'section.reminders', icon: 'lucide:bell-ring' }
 	}

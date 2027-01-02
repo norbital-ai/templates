@@ -2,17 +2,19 @@
 	import type { PlainDate, Row } from '@norbital-ai/fuselage';
 	import type { ModelPageContext, PageContext } from '@norbital-ai/fuselage/page';
 	import {
+		Badge,
 		Button,
 		EmptyState,
 		Icon,
 		SegmentedControl,
 		type SegmentedOption,
 		Surface,
+		Tooltip,
 		enum_text,
 		virtual_list
 	} from '@norbital-ai/ui';
 	import { create_slider } from '@norbital-ai/ui/behaviors';
-	import { Scroll } from '@norbital-ai/ui/layout';
+	import { Cluster, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import { DateTime, Option } from 'effect';
 	import { toNumber, type DecimalLike } from '../../../service/decimal/+service.js';
 	import {
@@ -567,7 +569,7 @@
 					{/if}
 				</div>
 
-				<div class="flex items-center gap-1.5 text-micro tabular-nums text-muted-foreground">
+				<Cluster gap="xs" align="center" class="text-micro tabular-nums text-muted-foreground">
 					<span>
 						{t('timeline.summary_compact', {
 							active: snapshot.active,
@@ -605,13 +607,24 @@
 					>
 						{t('timeline.today')}
 					</Button>
-				</div>
+				</Cluster>
 			</div>
 
-			<div class="flex items-center gap-2 text-micro tabular-nums">
-				<span class="shrink-0 font-mono text-tiny text-muted-foreground">{bounds.startIso}</span>
+			<Stack gap="none" class="text-micro tabular-nums">
+				<Inline align="center" justify="between" gap="xs">
+					<span class="shrink-0 font-mono text-tiny text-muted-foreground">{bounds.startIso}</span>
+					<span
+						class="shrink-0 rounded-inset px-1.5 py-0.5 font-mono text-micro font-medium {currentIso ===
+						today
+							? 'bg-primary/15 text-primary'
+							: 'bg-muted text-foreground'}"
+					>
+						{currentIso}
+					</span>
+					<span class="shrink-0 font-mono text-tiny text-muted-foreground">{bounds.endIso}</span>
+				</Inline>
 				<div
-					class="relative flex h-4 min-w-24 flex-1 cursor-pointer items-center"
+					class="relative flex h-5 pointer-coarse:h-11 w-full cursor-pointer touch-none items-center"
 					{@attach dateSlider.track}
 				>
 					<div class="h-1 w-full rounded-full bg-muted">
@@ -621,21 +634,12 @@
 						></div>
 					</div>
 					<div
-						class="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-primary bg-background shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+						class="absolute top-1/2 size-3 pointer-coarse:size-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-primary bg-background shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 						style={`left: ${dateSlider.percent}%`}
 						{...dateSlider.thumb_attrs()}
 					></div>
 				</div>
-				<span
-					class="shrink-0 rounded-inset px-1.5 py-0.5 font-mono text-micro font-medium {currentIso ===
-					today
-						? 'bg-primary/15 text-primary'
-						: 'bg-muted text-foreground'}"
-				>
-					{currentIso}
-				</span>
-				<span class="shrink-0 font-mono text-tiny text-muted-foreground">{bounds.endIso}</span>
-			</div>
+			</Stack>
 		</div>
 
 		{#if builtRows.rows.length === 0}
@@ -651,7 +655,9 @@
 					<div
 						class="timeline-grid items-center border-b border-border bg-muted/30 text-micro font-medium text-muted-foreground"
 					>
-						<div class="flex items-center justify-between border-r border-border px-2.5 py-1">
+						<div
+							class="sticky left-0 z-10 flex items-center justify-between border-r border-border bg-card px-2.5 py-1"
+						>
 							<span>{t('timeline.work_package')}</span>
 							<span class="text-tiny tabular-nums">{builtRows.rows.length}</span>
 						</div>
@@ -715,7 +721,7 @@
 									>
 										<button
 											type="button"
-											class="flex h-full min-w-0 items-center gap-1.5 border-r border-border px-2 text-left"
+											class="sticky left-0 z-10 flex h-full min-w-0 items-center gap-1.5 border-r border-border bg-card px-2 text-left active:bg-accent"
 											aria-expanded={isExpanded}
 											onclick={() => toggleGroup(row.key)}
 										>
@@ -746,7 +752,7 @@
 												<button
 													type="button"
 													aria-label={`${row.label} (${row.effectiveProgress}%)`}
-													class="absolute top-1/2 h-2 -translate-y-1/2 rounded-xs border border-primary/50 bg-primary/15"
+													class="timeline-bar-hit [--hit-target:0px] absolute top-1/2 h-2 -translate-y-1/2 rounded-xs border border-primary/50 bg-primary/15 active:brightness-90"
 													style={`left: ${pos.left}%; width: ${pos.width}%`}
 													onclick={() => toggleGroup(row.key)}
 												>
@@ -791,7 +797,7 @@
 										{@attach rowWin.measure(row.key)}
 									>
 										<div
-											class="flex h-full min-w-0 items-center gap-1 border-r border-border pr-2"
+											class="sticky left-0 z-10 flex h-full min-w-0 items-center gap-1 border-r border-border bg-card pr-2"
 											style={`padding-left: ${0.4 + row.depth * 0.85}rem`}
 										>
 											{#if isSummary}
@@ -799,7 +805,7 @@
 													type="button"
 													aria-label={isExpanded ? t('timeline.collapse') : t('timeline.expand')}
 													aria-expanded={isExpanded}
-													class="grid size-4 shrink-0 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+													class="[--hit-target:0px] grid size-5 pointer-coarse:size-8 shrink-0 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-foreground active:bg-accent"
 													onclick={() => toggleGroup(row.key)}
 												>
 													<Icon
@@ -813,7 +819,7 @@
 
 											<button
 												type="button"
-												class="flex min-w-0 flex-1 items-center gap-1.5 text-left hover:underline"
+												class="[--hit-target:0px] flex h-full min-w-0 flex-1 items-center gap-1.5 text-left hover:underline active:opacity-75"
 												title={barTip}
 												onclick={() => ctx.open('tasks', task.id)}
 											>
@@ -849,15 +855,32 @@
 												class="flex shrink-0 items-center gap-1 text-tiny tabular-nums text-muted-foreground"
 											>
 												{#if secondaryTag}
-													<span class="max-w-20 truncate" title={secondaryTag}>{secondaryTag}</span>
+													<span
+														class="timeline-secondary-tag max-w-20 truncate"
+														title={secondaryTag}>{secondaryTag}</span
+													>
 												{/if}
 												{#if behind}
-													<span
-														class="font-medium text-destructive"
-														title={t('timeline.behind_plan', { planned: plannedPct })}
+													<Tooltip
+														text={t('timeline.behind_plan', { planned: plannedPct })}
+														side="top"
 													>
-														!
-													</span>
+														{#snippet trigger({ props })}
+															<button
+																{...props}
+																type="button"
+																class="[--hit-target:0px] inline-flex items-center"
+																aria-label={t('timeline.behind_plan', { planned: plannedPct })}
+															>
+																<Badge
+																	variant="destructive"
+																	class="px-1 py-0 text-tiny leading-tight"
+																>
+																	!
+																</Badge>
+															</button>
+														{/snippet}
+													</Tooltip>
 												{/if}
 												<span class="min-w-8 text-right tabular-nums text-foreground">
 													{actualPct}%
@@ -872,7 +895,7 @@
 														type="button"
 														aria-label={barTip}
 														title={barTip}
-														class="absolute top-1/2 z-20 size-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-inset border hover:ring-2 hover:ring-ring/50 {task.status ===
+														class="timeline-bar-hit [--hit-target:0px] absolute top-1/2 z-20 size-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-inset border hover:ring-2 hover:ring-ring/50 active:scale-95 {task.status ===
 														'done'
 															? 'border-tone-success-border bg-tone-success-text'
 															: 'border-tone-warning-border bg-tone-warning-text'}"
@@ -884,7 +907,7 @@
 														type="button"
 														aria-label={barTip}
 														title={barTip}
-														class="absolute top-1/2 h-2 -translate-y-1/2 rounded-xs border border-primary/50 bg-primary/15 text-left transition-colors hover:brightness-95"
+														class="timeline-bar-hit [--hit-target:0px] absolute top-1/2 h-2 -translate-y-1/2 rounded-xs border border-primary/50 bg-primary/15 text-left transition-colors hover:brightness-95 active:brightness-90"
 														style={`left: ${pos.left}%; width: ${pos.width}%`}
 														onclick={() => ctx.open('tasks', task.id)}
 													>
@@ -898,7 +921,7 @@
 														type="button"
 														aria-label={barTip}
 														title={barTip}
-														class="absolute top-1/2 h-3.5 -translate-y-1/2 rounded-inset border text-left transition-colors hover:brightness-95 {barTone(
+														class="timeline-bar-hit [--hit-target:0px] absolute top-1/2 h-3.5 -translate-y-1/2 rounded-inset border text-left transition-colors hover:brightness-95 active:brightness-90 {barTone(
 															task.status
 														)}"
 														style={`left: ${pos.left}%; width: ${pos.width}%`}
@@ -936,10 +959,25 @@
 		--timeline-label-width: clamp(14rem, 32%, 22rem);
 		--timeline-row-height: 1.875rem;
 		min-width: 46rem;
+		container-type: inline-size;
+	}
+	@media (max-width: 47.999rem) {
+		.timeline-canvas {
+			--timeline-label-width: clamp(9rem, 34%, 18rem);
+			min-width: 38rem;
+		}
+		.timeline-secondary-tag {
+			display: none;
+		}
+	}
+	@media (pointer: coarse) {
+		.timeline-canvas {
+			--timeline-row-height: 2.75rem;
+		}
 	}
 	.timeline-grid {
 		display: grid;
-		grid-template-columns: var(--timeline-label-width) minmax(28rem, 1fr);
+		grid-template-columns: var(--timeline-label-width) minmax(24rem, 1fr);
 	}
 	.timeline-gridlines {
 		left: var(--timeline-label-width);
@@ -949,5 +987,14 @@
 	}
 	.timeline-unscheduled {
 		line-height: var(--timeline-row-height);
+	}
+	.timeline-bar-hit::before {
+		content: '';
+		position: absolute;
+		top: 50%;
+		left: 50%;
+		inline-size: max(100%, 2rem);
+		block-size: var(--timeline-row-height);
+		translate: -50% -50%;
 	}
 </style>

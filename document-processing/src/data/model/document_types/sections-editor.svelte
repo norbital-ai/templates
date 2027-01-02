@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Checkbox, Combobox, FieldControl, Input } from '@norbital-ai/ui';
-	import { Grid, Inline, Stack } from '@norbital-ai/ui/layout';
+	import { Button, Checkbox, Combobox, FieldControl, Icon, Input } from '@norbital-ai/ui';
+	import { Bound, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import {
 		FIELD_TYPES,
 		type Field,
@@ -28,6 +28,13 @@
 			.split(',')
 			.map((choice) => choice.trim())
 			.filter(Boolean);
+	let choiceDrafts = $state<Record<string, string>>({});
+	const choiceValue = (key: string, choices: readonly string[] | null | undefined): string => {
+		const held = choiceDrafts[key];
+		const joined = (choices ?? []).join(', ');
+		if (held !== undefined && listed(held).join('\0') === (choices ?? []).join('\0')) return held;
+		return joined;
+	};
 </script>
 
 {#snippet field(
@@ -60,13 +67,21 @@
 			/>
 		</FieldControl>
 		{#if one.type === 'choice'}
+			{@const choiceKey = `${sectionIndex}:${fieldIndex}`}
 			<FieldControl id={`${base}-choices`} label={t('type.choices')}>
 				<Input
 					id={`${base}-choices`}
-					value={(one.choices ?? []).join(', ')}
+					value={choiceValue(choiceKey, one.choices)}
 					aria-label={t('type.choices')}
 					{disabled}
-					onchange={(event) => change({ ...one, choices: listed(event.currentTarget.value) })}
+					oninput={(event) => {
+						const raw = event.currentTarget.value;
+						choiceDrafts[choiceKey] = raw;
+						change({ ...one, choices: listed(raw) });
+					}}
+					onblur={() => {
+						delete choiceDrafts[choiceKey];
+					}}
 				/>
 			</FieldControl>
 		{:else if one.type === 'number'}
@@ -100,29 +115,49 @@
 	</Grid>
 {/snippet}
 
-{#snippet section(one: Section, change: (next: Section) => void, sectionIndex: number)}
+{#snippet section(
+	one: Section,
+	change: (next: Section) => void,
+	sectionIndex: number,
+	removeSection: () => void
+)}
 	{@const base = `${prefix}-s${sectionIndex}`}
 	<Stack gap="sm">
-		<Grid minimum="compact" align="end">
-			<FieldControl id={`${base}-title`} label={t('type.section')}>
-				<Input
-					id={`${base}-title`}
-					value={one.title}
-					aria-label={t('type.section')}
-					{disabled}
-					oninput={(event) => change({ ...one, title: event.currentTarget.value })}
-				/>
-			</FieldControl>
-			<Inline as="label" gap="sm" align="center" class="text-sm">
-				<Checkbox
-					checked={one.repeats === true}
-					{disabled}
-					on_checked_change={(checked) => change({ ...one, repeats: checked })}
-				/>
-				{t('type.repeats')}
-			</Inline>
-		</Grid>
-		<div class="border-l pl-4">
+		<Inline gap="sm" align="end">
+			<Bound size="fill">
+				<Grid minimum="compact" align="end">
+					<FieldControl id={`${base}-title`} label={t('type.section')}>
+						<Input
+							id={`${base}-title`}
+							value={one.title}
+							aria-label={t('type.section')}
+							{disabled}
+							oninput={(event) => change({ ...one, title: event.currentTarget.value })}
+						/>
+					</FieldControl>
+					<Inline as="label" gap="sm" align="center" class="text-sm">
+						<Checkbox
+							checked={one.repeats === true}
+							{disabled}
+							on_checked_change={(checked) => change({ ...one, repeats: checked })}
+						/>
+						{t('type.repeats')}
+					</Inline>
+				</Grid>
+			</Bound>
+			{#if !disabled}
+				<Button
+					variant="ghost"
+					size="icon"
+					class="shrink-0"
+					aria-label={t('action.delete')}
+					onclick={removeSection}
+				>
+					<Icon name="lucide:trash-2" class="size-4" />
+				</Button>
+			{/if}
+		</Inline>
+		<div class="border-l pl-3">
 			<EntryList
 				entries={one.fields}
 				blank={{ title: '', type: 'text' }}
@@ -147,6 +182,7 @@
 	remove={t('action.delete')}
 	empty={t('type.no_values')}
 	{disabled}
+	inline_remove={false}
 	entry={section}
 	{on_change}
 />

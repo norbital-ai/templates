@@ -43,6 +43,32 @@ export default model('warehouses', {
 	},
 	constraints: { source_code: { unique: ['source', 'external_code'], import_key: true } },
 	indexes: { search: { text: ['name', 'external_code', 'group_code', 'group_name'] } },
-	create: { fields: 'all' },
-	update: { fields: 'all' }
+	// `address_override` is excluded from `create` so Fuselage treats it as workspace-local rather than sync-owned.
+	create: {
+		fields: [
+			'external_code',
+			'source_number',
+			'name',
+			'address',
+			'group_code',
+			'group_name',
+			'active',
+			'source_updated_at',
+			'source'
+		]
+	},
+	update: {
+		fields: [
+			'external_code',
+			'source_number',
+			'name',
+			'address',
+			'address_override',
+			'group_code',
+			'group_name',
+			'active',
+			'source_updated_at',
+			'source'
+		]
+	}
 });

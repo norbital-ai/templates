@@ -179,7 +179,7 @@ export const unlinkedOrders = (orders: readonly Pick<Row<'orders'>, 'linked' | '
 /** A saved line's product is locked; only a new unsaved line may pick one. */
 export const lineProductEditable = (mode: 'create' | 'edit' | 'view') => mode === 'create';
 
-// ── Logistics field sets & brand handler assignment (pure part of `logistics.ts`) ──
+// ── Logistics field sets & brand handler assignment ──
 
 export const logisticsOrder = [
 	'number',

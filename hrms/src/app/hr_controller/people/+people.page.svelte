@@ -6,7 +6,7 @@
 	 */
 	import { PlainDate, type FileRef } from '@norbital-ai/fuselage';
 	import type { AppPageContext } from '@norbital-ai/fuselage/page';
-	import { AppShell, Columns, Scroll, Split, Stack } from '@norbital-ai/ui/layout';
+	import { AppShell, Bound, Columns, Scroll, Split, Stack } from '@norbital-ai/ui/layout';
 	import { DescriptionHint, Chart, EmptyState, Table, Tabs } from '@norbital-ai/ui';
 	import CompanyScope from '../../../lib/ui/scopes/company_picker.svelte';
 	import { companyScope } from '../../../lib/ui/scopes/company_scope.svelte.js';
@@ -123,13 +123,13 @@
 			<Columns count={2} gap="none" class="gap-px rounded-lg border bg-border">
 				<Stack gap="none" class="bg-card p-4">
 					<p class="text-xs font-medium text-muted-foreground">{ctx.t('app.people.current')}</p>
-					<p class="text-metric" data-headcount>{current ?? '—'}</p>
+					<p class="text-metric tabular-nums" data-headcount>{current ?? '—'}</p>
 				</Stack>
 				<Stack gap="none" class="bg-card p-4">
 					<p class="text-xs font-medium text-muted-foreground">
 						{ctx.t('app.people.turnover_12m')}
 					</p>
-					<p class="text-metric">
+					<p class="text-metric tabular-nums">
 						{turnover === null ? '—' : percents.format(turnover / 100)}
 					</p>
 				</Stack>
@@ -149,7 +149,9 @@
 				<h2 class="text-sm font-medium">{ctx.t('app.people.chart_title')}</h2>
 				<DescriptionHint text={ctx.t('app.people.chart_description')} />
 			</div>
-			<Chart {ctx} of={trend ?? []} x="month" y={[TURNOVER, HIRES]} kind="line" />
+			<Bound height="18rem">
+				<Chart {ctx} of={trend ?? []} x="month" y={[TURNOVER, HIRES]} kind="line" />
+			</Bound>
 		</div>
 	{/if}
 {/snippet}

@@ -309,7 +309,7 @@ export default automation({
 		intake_ids: { kind: 'ref', to: 'activities', many: true, optional: true },
 		intake_attempt: { kind: 'int', min: 1, max: INTAKE_ATTEMPTS, optional: true }
 	},
-	policies: ['hq_automation'],
+	policies: ['hq_message_classifier'],
 	concurrency: { max: 1 },
 	retry: { attempts: 5, backoff: '1s' },
 	run: function* (input, ctx) {

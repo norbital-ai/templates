@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { id_of } from '@norbital-ai/fuselage';
 	import type { ModelPageContext, ModelRecordView, PageContext } from '@norbital-ai/fuselage/page';
-	import { Column, Grid, Inline } from '@norbital-ai/ui/layout';
+	import { Cluster, Column, Grid } from '@norbital-ai/ui/layout';
 	import {
 		Button,
 		Field,
@@ -61,7 +61,7 @@
 
 {#snippet alertActions()}
 	{#if record !== null && opsCtx !== null && (record.status === 'open' || record.status === 'acknowledged')}
-		<Inline gap="xs" align="center">
+		<Cluster gap="xs" align="center">
 			{#if record.status === 'open'}
 				<Button
 					variant="outline"
@@ -76,7 +76,7 @@
 				<Icon name="lucide:check-circle-2" class="size-3.5" />
 				{t('board.resolve')}
 			</Button>
-		</Inline>
+		</Cluster>
 	{/if}
 {/snippet}
 

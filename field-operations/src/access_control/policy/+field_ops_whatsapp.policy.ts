@@ -1,21 +1,35 @@
 import { policy } from '@norbital-ai/fuselage';
 
+const OWN = { assignee_user_id: { eq: { var: 'actor.id' } } } as const;
+
+/**
+ * The WhatsApp envoy in a direct message: the sender's own jobs and their sites. The sender's own policies join it, so
+ * a controller reaches every job. `actor.id` names nobody in a group, so a group takes `field_ops_whatsapp_group`.
+ */
 export default policy({
-	audience: 'system',
+	audience: 'member',
 	description:
-		'The WhatsApp envoy may read every site and job assignment and update any one: its status and summary, the photos sent and the messages they came in.',
+		'For a WhatsApp envoy in direct messages: reads the jobs assigned to the sender and their sites, completes them and files the photos and messages sent about them.',
 	grants: {
 		job_assignments: {
-			read: true,
+			queries: { contractor: { where: OWN } },
 			update: {
 				fields: ['status', 'summary'],
 				moves: { status: ['pending->completed'] },
+				where: OWN,
+				refuse: 'errors.job_not_yours',
 				photo_evidence: { fields: ['photo', 'source'] },
 				communication_logs: { fields: ['message', 'sent_at', 'sender', 'source_message_id'] }
 			}
 		},
-		sites: { read: true },
-		communication_logs: { create: {} },
+		sites: {
+			queries: {
+				contractor: {
+					where: { job_assignments: { some: OWN } },
+					job_assignments: { where: OWN }
+				}
+			}
+		},
 		sys_user: { queries: { directory: {} } }
 	}
 });

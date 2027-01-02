@@ -662,7 +662,7 @@ export default messages({
 	'fx.outcome.not_converted': 'Not converted',
 	'fx.outcome.ended': 'Not dealt (ended)',
 	'fx.outcome.target_not_paid': 'Target reached, not paid',
-	'fx.rates_to_try': 'Rates to try (comma separated)',
+	'fx.rates_to_try': 'Rates to try',
 	'fx.rate': 'Rate',
 	'fx.vs_today': 'vs today',
 	'fx.usd_result': 'USD gained or paid',
@@ -919,5 +919,7 @@ export default messages({
 	'automations.purchase_order_read.description':
 		'Fill a purchase order from its PO document; the purchaser checks it.',
 	'integrations.mas_rates.description':
-		'Official daily exchange rates from the Monetary Authority of Singapore.'
+		'Official daily exchange rates from the Monetary Authority of Singapore.',
+	'fx.add_rate': 'Add rate',
+	'fx.remove_rate': 'Remove {rate}'
 });

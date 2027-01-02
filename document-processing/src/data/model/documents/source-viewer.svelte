@@ -4,7 +4,7 @@
 	import { Button, Combobox, EmptyState, Icon, Image, PdfPreview, Spinner } from '@norbital-ai/ui';
 	import { bind_drag, watch } from '@norbital-ai/ui/behaviors';
 	import { observe, observe_once } from '@norbital-ai/ui/effect';
-	import { Bound, Center, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
+	import { Bound, Center, Cluster, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import type { Snippet } from 'svelte';
 	import { boxBetween, type Box, type Place } from '../../../service/reading/+service.js';
 	import { drawPage, pdfStream, placed } from './pdf.js';
@@ -26,7 +26,8 @@
 		markable = $bindable(false),
 		actions,
 		on_select,
-		on_mark
+		on_mark,
+		on_cancel_mark
 	}: {
 		ctx: ModelPageContext<'documents'>;
 		sources: readonly Source[];
@@ -39,6 +40,7 @@
 		actions: Snippet<[Source | null]>;
 		on_select(path: string): void;
 		on_mark(spot: { file: Id<'source_files'>; page: number; box: Box }): void;
+		on_cancel_mark?: () => void;
 	} = $props();
 	const t = ctx.t;
 	const sourceCtx = $derived(ctx.with({ run: ['show_source'] }));
@@ -52,6 +54,11 @@
 	let room = $state(0);
 	let broken = $state<string | null>(null);
 	let drawing = $state<Box | null>(null);
+	let firstCorner = $state<{ readonly x: number; readonly y: number } | null>(null);
+	let pinchScale = $state(1);
+	let pinching = $state(false);
+	let justDragged = false;
+	let lastDragEndAt = 0;
 	let imageRatio = $state<string | null>(null);
 
 	const source = $derived(sources.find((one) => one.id === chosen) ?? sources[0] ?? null);
@@ -119,9 +126,15 @@
 			markable = next;
 		}
 	);
+	watch([() => marking, () => source?.id, () => page], () => {
+		firstCorner = null;
+	});
+
 	const said = $derived(
 		marking !== null
-			? t('viewer.mark', { name: marking })
+			? firstCorner === null
+				? t('viewer.mark', { name: marking })
+				: t('viewer.mark_second', { name: marking })
 			: place !== null &&
 				  (kind === 'image' || kind === 'pdf') &&
 				  !words.loading &&
@@ -153,9 +166,11 @@
 	}
 
 	const draw = bind_drag({
-		threshold: 2,
-		disabled: () => marking === null,
+		threshold: 4,
+		disabled: () => marking === null || pinching,
 		on_move: ({ x, y, start_x, start_y }) => {
+			justDragged = true;
+			firstCorner = null;
 			const sheet = stage?.getBoundingClientRect();
 			if (sheet !== undefined) drawing = boxBetween(sheet, { x: start_x, y: start_y }, { x, y });
 		},
@@ -163,8 +178,84 @@
 			if (!canceled && drawing !== null && source !== null)
 				on_mark({ file: source.id, page, box: drawing });
 			drawing = null;
+			if (justDragged) lastDragEndAt = performance.now();
+			justDragged = false;
 		}
 	});
+
+	function tapMark(event: MouseEvent) {
+		if (
+			marking === null ||
+			justDragged ||
+			pinching ||
+			performance.now() - lastDragEndAt < 400 ||
+			stage === null ||
+			source === null
+		)
+			return;
+		const rect = stage.getBoundingClientRect();
+		if (rect.width <= 0 || rect.height <= 0) return;
+		const nx = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+		const ny = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
+		if (firstCorner === null) {
+			firstCorner = { x: nx, y: ny };
+			return;
+		}
+		const box = boxBetween(
+			rect,
+			{ x: rect.left + firstCorner.x * rect.width, y: rect.top + firstCorner.y * rect.height },
+			{ x: event.clientX, y: event.clientY }
+		);
+		if (box !== null) {
+			firstCorner = null;
+			on_mark({ file: source.id, page, box });
+		} else {
+			firstCorner = { x: nx, y: ny };
+		}
+	}
+
+	const pinchZoom = (node: HTMLElement) => {
+		let startDist = 0;
+		let startZoom = 1;
+		const touchDist = (touches: TouchList) => {
+			const a = touches[0];
+			const b = touches[1];
+			return a === undefined || b === undefined
+				? 0
+				: Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY);
+		};
+		const onStart = (event: TouchEvent) => {
+			if (event.touches.length === 2) {
+				startDist = touchDist(event.touches);
+				startZoom = zoom;
+				pinching = true;
+				pinchScale = 1;
+			}
+		};
+		const onMove = (event: TouchEvent) => {
+			if (!pinching || event.touches.length !== 2 || startDist <= 0) return;
+			const ratio = touchDist(event.touches) / startDist;
+			const next = Math.min(3, Math.max(1, startZoom * ratio));
+			pinchScale = next / startZoom;
+		};
+		const onEnd = (event: TouchEvent) => {
+			if (!pinching || event.touches.length >= 2) return;
+			const next = Math.min(3, Math.max(1, Math.round(startZoom * pinchScale * 10) / 10));
+			pinching = false;
+			pinchScale = 1;
+			zoom = next;
+		};
+		node.addEventListener('touchstart', onStart, { passive: true });
+		node.addEventListener('touchmove', onMove, { passive: true });
+		node.addEventListener('touchend', onEnd, { passive: true });
+		node.addEventListener('touchcancel', onEnd, { passive: true });
+		return () => {
+			node.removeEventListener('touchstart', onStart);
+			node.removeEventListener('touchmove', onMove);
+			node.removeEventListener('touchend', onEnd);
+			node.removeEventListener('touchcancel', onEnd);
+		};
+	};
 	const inset = (box: Box) =>
 		`left:${box.x * 100}%;top:${box.y * 100}%;width:${box.w * 100}%;height:${box.h * 100}%`;
 </script>
@@ -195,12 +286,18 @@
 			style={inset(drawing)}
 		></div>
 	{/if}
+	{#if firstCorner !== null && marking !== null}
+		<div
+			class="pointer-events-none absolute size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-background bg-brand shadow-sm"
+			style={`left:${firstCorner.x * 100}%;top:${firstCorner.y * 100}%`}
+		></div>
+	{/if}
 {/snippet}
 
 <Stack gap="sm" size="fill" data-source-viewer>
-	<Inline gap="sm" align="center">
-		<Bound size="fill">
-			{#if sources.length > 0}
+	<Cluster gap="sm" align="center">
+		{#if sources.length > 0}
+			<div class="min-w-0 flex-1 basis-44">
 				<Combobox
 					options={sources.map((one) => ({ value: one.id, label: one.title }))}
 					value={source?.id ?? null}
@@ -210,10 +307,10 @@
 					searchable={sources.length > 8}
 					aria-label={t('viewer.files')}
 				/>
-			{/if}
-		</Bound>
+			</div>
+		{/if}
 		{@render actions(source)}
-	</Inline>
+	</Cluster>
 	{#if drawn}
 		<Inline gap="xs" align="center">
 			<Button
@@ -283,15 +380,20 @@
 					height="100%"
 				/>
 			{:else}
+				<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 				<div
 					bind:this={stage}
 					{@attach draw}
+					{@attach pinchZoom}
+					onclick={tapMark}
 					class={[
 						'relative bg-white select-none',
 						marking !== null && 'cursor-crosshair touch-none'
 					]}
 					style:width={width > 0 ? `${width}px` : '100%'}
 					style:aspect-ratio={kind === 'image' ? (imageRatio ?? '210 / 297') : undefined}
+					style:transform={pinchScale !== 1 ? `scale(${pinchScale})` : undefined}
+					style:transform-origin="top left"
 				>
 					{#if kind === 'image'}
 						<Image
@@ -319,12 +421,17 @@
 			{/if}
 		</Scroll>
 		{#if said !== null}
-			<p
-				class="bg-popover text-popover-foreground shadow-deep absolute inset-x-2 bottom-2 rounded-md border px-3 py-2 text-xs"
+			<div
+				class="bg-popover text-popover-foreground shadow-deep absolute inset-x-2 bottom-2 flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs"
 				role="status"
 			>
-				{said}
-			</p>
+				<span class="min-w-0 flex-1 break-words">{said}</span>
+				{#if marking !== null && on_cancel_mark !== undefined}
+					<Button variant="ghost" class="shrink-0" onclick={on_cancel_mark}>
+						{t('action.cancel')}
+					</Button>
+				{/if}
+			</div>
 		{/if}
 	</Bound>
 </Stack>

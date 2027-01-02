@@ -24,7 +24,7 @@ Every proof of delivery is checked when filed. The workspace computes SHA-256 fi
 
 ### Keep vehicle records with no extra app
 
-Drivers send a photo or message by WhatsApp or email for a signed delivery order, pre-trip inspection, fuel receipt, workshop invoice, or traffic summons. The workspace filters out trivial chatter and unsupported attachments, then files each record on the matching delivery or vehicle. A critical defect or started repair grounds the vehicle in maintenance, and completing, waiving, or deleting the last blocking record returns the vehicle to available.
+Drivers send a photo or message by WhatsApp or email for a signed delivery order, pre-trip inspection, fuel receipt, workshop invoice, or traffic summons. The workspace filters out trivial chatter and unsupported attachments, then files each record on the matching delivery or vehicle. A message from a number or address that is no driver's, or a signed delivery order from a driver who is not on that route, is not filed: it raises an alert for a dispatcher to read. A critical defect or started repair grounds the vehicle in maintenance, and completing, waiving, or deleting the last blocking record returns the vehicle to available.
 
 ## The apps
 
@@ -39,7 +39,8 @@ Drivers send a photo or message by WhatsApp or email for a signed delivery order
 
 ## Who can do what
 
-- Fleet Administrators can manage everything, including drivers, geofences, and connections.
+- Fleet Administrators can do everything a dispatcher can, and manage drivers and geofences.
+- A workspace administrator sets up the workspace's connections.
 - Fleet Dispatchers operate the Dispatch Board, Fleet Logs, vehicles, routes, deliveries, and alerts. They can read drivers and geofences, not edit them.
 - Fleet Viewers can read all staff records and change nothing.
 - Customers can look up one delivery by its tracking token and read nothing else.

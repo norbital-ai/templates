@@ -409,54 +409,58 @@
 
 {#snippet taskHeader()}
 	{#if record !== null}
-		<nav
-			aria-label={t('models.tasks.singular')}
-			class="flex w-full max-w-2xl min-w-0 flex-nowrap items-center gap-1 overflow-hidden"
-		>
-			<Button
-				variant="ghost"
-				class="max-w-44 min-w-0 shrink justify-start px-1.5"
-				hint={projectRef?.project_name ?? t('models.tasks.fields.project_id')}
-				onclick={() => ctx.open('projects', record.project_id)}
-			>
-				<Icon name="lucide:building-2" class="size-3.5 shrink-0 text-muted-foreground" />
-				<span class="truncate">
-					{projectRef?.project_name ?? t('models.tasks.fields.project_id')}
-				</span>
-			</Button>
-			{#if parentTask !== null}
-				<Icon name="lucide:chevron-right" class="size-3 shrink-0 text-muted-foreground" />
-				<Button
-					variant="ghost"
-					class="max-w-60 min-w-0 shrink justify-start px-1.5"
-					hint={`${parentTask.task_code} ${parentTask.title}`}
-					onclick={() => ctx.open('tasks', parentTask.id)}
-				>
-					<span class="shrink-0 font-mono text-xs text-muted-foreground">
-						{parentTask.task_code}
+		<nav aria-label={t('models.tasks.singular')} class="w-full max-w-2xl min-w-0">
+			<Stack gap="none" class="min-w-0">
+				<Inline gap="xs" align="center" class="min-w-0">
+					<Button
+						variant="ghost"
+						class="h-6 max-w-44 min-w-0 shrink justify-start px-1.5 text-xs"
+						hint={projectRef?.project_name ?? t('models.tasks.fields.project_id')}
+						onclick={() => ctx.open('projects', record.project_id)}
+					>
+						<Icon name="lucide:building-2" class="size-3.5 shrink-0 text-muted-foreground" />
+						<span class="truncate">
+							{projectRef?.project_name ?? t('models.tasks.fields.project_id')}
+						</span>
+					</Button>
+					{#if parentTask !== null}
+						<Icon name="lucide:chevron-right" class="size-3 shrink-0 text-muted-foreground" />
+						<Button
+							variant="ghost"
+							class="h-6 max-w-52 min-w-0 shrink justify-start px-1.5 text-xs"
+							hint={`${parentTask.task_code} ${parentTask.title}`}
+							onclick={() => ctx.open('tasks', parentTask.id)}
+						>
+							<span class="shrink-0 font-mono text-xs text-muted-foreground">
+								{parentTask.task_code}
+							</span>
+							<span class="truncate">{parentTask.title}</span>
+						</Button>
+					{/if}
+				</Inline>
+				<Cluster gap="xs" align="center" class="min-w-0 px-1.5">
+					<span class="shrink-0 font-mono text-xs font-medium text-foreground">
+						{record.task_code}
 					</span>
-					<span class="truncate">{parentTask.title}</span>
-				</Button>
-			{/if}
-			<Icon name="lucide:chevron-right" class="size-3 shrink-0 text-muted-foreground" />
-			<span class="shrink-0 px-1 font-mono text-xs">{record.task_code}</span>
-			{#if record.wbs_path}
-				<span class="shrink-0 font-mono text-tiny text-muted-foreground">
-					{t('tasks.wbs_prefix', { path: record.wbs_path })}
-				</span>
-			{/if}
-			{#if record.is_milestone}
-				<Badge variant="warning" class="shrink-0 whitespace-nowrap text-tiny">
-					<Icon name="lucide:diamond" class="size-2.5" />
-					{t('timeline.milestone_badge')}
-				</Badge>
-			{/if}
-			{#if isBim && liveExpressIds.length > 0}
-				<Badge variant="outline" class="shrink-0 whitespace-nowrap font-mono text-tiny">
-					<Icon name="lucide:box" class="size-2.5" />
-					{t('tasks.bim_linked_count', { count: liveExpressIds.length })}
-				</Badge>
-			{/if}
+					{#if record.wbs_path}
+						<span class="shrink-0 font-mono text-tiny text-muted-foreground">
+							{t('tasks.wbs_prefix', { path: record.wbs_path })}
+						</span>
+					{/if}
+					{#if record.is_milestone}
+						<Badge variant="warning" class="shrink-0 whitespace-nowrap text-tiny">
+							<Icon name="lucide:diamond" class="size-2.5" />
+							{t('timeline.milestone_badge')}
+						</Badge>
+					{/if}
+					{#if isBim && liveExpressIds.length > 0}
+						<Badge variant="outline" class="shrink-0 whitespace-nowrap font-mono text-tiny">
+							<Icon name="lucide:box" class="size-2.5" />
+							{t('tasks.bim_linked_count', { count: liveExpressIds.length })}
+						</Badge>
+					{/if}
+				</Cluster>
+			</Stack>
 		</nav>
 	{/if}
 {/snippet}
@@ -476,148 +480,140 @@
 {/snippet}
 
 {#snippet mainCanvas()}
-	<Stack gap="none" size="fill">
-		<Scroll name={t('models.tasks.fields.description')} size="fill" inset>
-			<Center measure="wide" class="py-1">
-				<Stack gap="md">
-					{#if isReadOnly && record !== null}
-						<h1 class="text-heading text-foreground">{record.title}</h1>
-					{:else}
+	<Scroll name={t('models.tasks.fields.description')} size="fill" inset>
+		<Center measure="wide" class="py-1">
+			<Stack gap="md">
+				{#if isReadOnly && record !== null}
+					<h1 class="text-heading text-foreground">{record.title}</h1>
+				{:else}
+					<Stack gap="xs">
+						<Input
+							value={draftTitle}
+							enterkeyhint="done"
+							placeholder={t('models.tasks.fields.title')}
+							aria-label={t('models.tasks.fields.title')}
+							aria-invalid={titleError !== undefined ? 'true' : undefined}
+							class="h-auto border-transparent bg-transparent px-0 py-0.5 text-heading text-foreground shadow-none focus-visible:border-border-control focus-visible:bg-surface-input focus-visible:px-2"
+							oninput={(e) => liveForm?.set('title', e.currentTarget.value)}
+						/>
+						{#if titleError}
+							<p role="alert" class="text-xs text-destructive">{titleError}</p>
+						{/if}
+					</Stack>
+				{/if}
+
+				<RichMarkdownEditor
+					value={draftDescription}
+					readonly={isReadOnly}
+					autofocus={record === null}
+					placeholder={t('tasks.description_placeholder')}
+					aria-label={t('models.tasks.fields.description')}
+					{...editTaskCtx
+						? { upload: (file: File) => uploadDescriptionImage(editTaskCtx, file) }
+						: {}}
+					on_change={(next) => liveForm?.set('description', next === '' ? null : next)}
+				/>
+
+				{#if visibleAttachments.length > 0}
+					<Cluster gap="xs">
+						{#each visibleAttachments as file (file.id)}
+							<a href={ctx.file_url(file)} target="_blank" rel="noopener" title={file.name}>
+								<Surface tone="card" padding="xs" radius="control" interactive>
+									<Inline gap="xs" align="center">
+										{#if file.mime.startsWith('image/')}
+											<Image
+												src={ctx.file_url(file, { preview: 512 })}
+												alt={file.name}
+												class="size-7 rounded-badge border border-border"
+												image_class="object-cover"
+											/>
+										{:else}
+											<Icon name="lucide:paperclip" class="size-3.5 text-muted-foreground" />
+										{/if}
+										<span class="max-w-44 truncate text-xs text-foreground">{file.name}</span>
+									</Inline>
+								</Surface>
+							</a>
+						{/each}
+					</Cluster>
+				{/if}
+
+				{#if record !== null && (subTasks.length > 0 || (record.wbs_path && createTaskCtx))}
+					<div class="border-t border-border pt-3">
 						<Stack gap="xs">
-							<input
-								type="text"
-								value={draftTitle}
-								placeholder={t('models.tasks.fields.title')}
-								aria-label={t('models.tasks.fields.title')}
-								aria-invalid={titleError !== undefined ? 'true' : undefined}
-								class="w-full bg-transparent text-heading text-foreground outline-none placeholder:text-muted-foreground"
-								oninput={(e) => liveForm?.set('title', e.currentTarget.value)}
-							/>
-							{#if titleError}
-								<p role="alert" class="text-xs text-destructive">{titleError}</p>
+							<Cluster align="center" justify="between" gap="xs">
+								<Button variant="ghost" onclick={() => (subTasksOpen = !subTasksOpen)}>
+									<Icon
+										name={subTasksOpen ? 'lucide:chevron-down' : 'lucide:chevron-right'}
+										class="size-3.5"
+									/>
+									<span>{t('tasks.sub_tasks')}</span>
+									<span class="font-mono text-xs tabular-nums text-muted-foreground">
+										{subTasksQuery?.current ? `${subTasksDone}/${subTasks.length}` : '—'}
+									</span>
+								</Button>
+								{#if createTaskCtx}
+									<Button
+										size="icon"
+										variant="ghost"
+										aria-label={t('tasks.add_sub_task')}
+										hint={t('tasks.add_sub_task')}
+										onclick={() => (subtaskSheetOpen = true)}
+									>
+										<Icon name="lucide:plus" class="size-3.5" />
+									</Button>
+								{/if}
+							</Cluster>
+							{#if subTasksOpen}
+								<Surface tone="card" padding="none" radius="control">
+									{#if subTasks.length > 0}
+										<Stack gap="none" divided>
+											{#each subTasks as sub (sub.id)}
+												<button
+													type="button"
+													class="w-full px-3 py-2 text-left transition-colors hover:bg-muted active:bg-accent"
+													onclick={() => ctx.open('tasks', sub.id)}
+												>
+													<Inline align="center" justify="between" gap="sm">
+														<Inline align="center" gap="sm" class="min-w-0">
+															<Icon
+																name={STATUS_ICON[sub.status]}
+																class={cn('size-3.5 shrink-0', STATUS_TONE[sub.status])}
+															/>
+															<span class="shrink-0 font-mono text-xs text-muted-foreground">
+																{sub.task_code}
+															</span>
+															<span class="min-w-0 truncate text-label">{sub.title}</span>
+														</Inline>
+														<Inline align="center" gap="sm" class="shrink-0">
+															<span class="text-meta">
+																{enum_text(sub.trade_specialty, {
+																	t: rawT,
+																	model: 'tasks',
+																	field: 'trade_specialty'
+																})}
+															</span>
+															<span class="font-mono text-xs tabular-nums text-muted-foreground">
+																{`${Math.round(toNumber(sub.progress_pct))}%`}
+															</span>
+														</Inline>
+													</Inline>
+												</button>
+											{/each}
+										</Stack>
+									{:else}
+										<div class="px-3 py-4 text-center text-meta">
+											<span>{t('tasks.no_sub_tasks')}</span>
+										</div>
+									{/if}
+								</Surface>
 							{/if}
 						</Stack>
-					{/if}
-
-					<RichMarkdownEditor
-						value={draftDescription}
-						readonly={isReadOnly}
-						autofocus={record === null}
-						placeholder={t('tasks.description_placeholder')}
-						aria-label={t('models.tasks.fields.description')}
-						{...editTaskCtx
-							? { upload: (file: File) => uploadDescriptionImage(editTaskCtx, file) }
-							: {}}
-						on_change={(next) => liveForm?.set('description', next === '' ? null : next)}
-					/>
-
-					{#if visibleAttachments.length > 0}
-						<Cluster gap="xs">
-							{#each visibleAttachments as file (file.id)}
-								<a href={ctx.file_url(file)} target="_blank" rel="noopener" title={file.name}>
-									<Surface tone="card" padding="xs" radius="control" interactive>
-										<Inline gap="xs" align="center">
-											{#if file.mime.startsWith('image/')}
-												<Image
-													src={ctx.file_url(file, { preview: 512 })}
-													alt={file.name}
-													class="size-7 rounded-badge border border-border"
-													image_class="object-cover"
-												/>
-											{:else}
-												<Icon name="lucide:paperclip" class="size-3.5 text-muted-foreground" />
-											{/if}
-											<span class="max-w-44 truncate text-xs text-foreground">{file.name}</span>
-										</Inline>
-									</Surface>
-								</a>
-							{/each}
-						</Cluster>
-					{/if}
-				</Stack>
-			</Center>
-		</Scroll>
-
-		{#if record !== null && (subTasks.length > 0 || (record.wbs_path && createTaskCtx))}
-			<div class="shrink-0 border-t border-border pt-3">
-				<Stack gap="xs">
-					<Cluster align="center" justify="between" gap="xs">
-						<Button variant="ghost" onclick={() => (subTasksOpen = !subTasksOpen)}>
-							<Icon
-								name={subTasksOpen ? 'lucide:chevron-down' : 'lucide:chevron-right'}
-								class="size-3.5"
-							/>
-							<span>{t('tasks.sub_tasks')}</span>
-							<span class="font-mono text-xs tabular-nums text-muted-foreground">
-								{subTasksQuery?.current ? `${subTasksDone}/${subTasks.length}` : '—'}
-							</span>
-						</Button>
-						{#if createTaskCtx}
-							<Button
-								size="icon"
-								variant="ghost"
-								aria-label={t('tasks.add_sub_task')}
-								hint={t('tasks.add_sub_task')}
-								onclick={() => (subtaskSheetOpen = true)}
-							>
-								<Icon name="lucide:plus" class="size-3.5" />
-							</Button>
-						{/if}
-					</Cluster>
-					{#if subTasksOpen}
-						<Surface tone="card" padding="none" radius="control">
-							<Bound height="11rem" clip>
-								<Stack size="fill">
-									{#if subTasks.length > 0}
-										<Scroll name={t('tasks.sub_tasks')} size="fill">
-											<Stack gap="none" divided>
-												{#each subTasks as sub (sub.id)}
-													<button
-														type="button"
-														class="w-full px-3 py-2 text-left transition-colors hover:bg-muted"
-														onclick={() => ctx.open('tasks', sub.id)}
-													>
-														<Inline align="center" justify="between" gap="sm">
-															<Inline align="center" gap="sm">
-																<Icon
-																	name={STATUS_ICON[sub.status]}
-																	class={cn('size-3.5 shrink-0', STATUS_TONE[sub.status])}
-																/>
-																<span class="font-mono text-xs text-muted-foreground">
-																	{sub.task_code}
-																</span>
-																<span class="truncate text-label">{sub.title}</span>
-															</Inline>
-															<Inline align="center" gap="sm">
-																<span class="text-meta">
-																	{enum_text(sub.trade_specialty, {
-																		t: rawT,
-																		model: 'tasks',
-																		field: 'trade_specialty'
-																	})}
-																</span>
-																<span class="font-mono text-xs tabular-nums text-muted-foreground">
-																	{`${Math.round(toNumber(sub.progress_pct))}%`}
-																</span>
-															</Inline>
-														</Inline>
-													</button>
-												{/each}
-											</Stack>
-										</Scroll>
-									{:else}
-										<Inline align="center" justify="center" size="fill" class="text-meta">
-											<span>{t('tasks.no_sub_tasks')}</span>
-										</Inline>
-									{/if}
-								</Stack>
-							</Bound>
-						</Surface>
-					{/if}
-				</Stack>
-			</div>
-		{/if}
-	</Stack>
+					</div>
+				{/if}
+			</Stack>
+		</Center>
+	</Scroll>
 {/snippet}
 
 {#snippet propertiesSidebar()}
@@ -794,6 +790,7 @@
 			<Input
 				bind:value={bimGroupSearch}
 				type="search"
+				enterkeyhint="search"
 				placeholder={t('bim_costing.search_boq')}
 				aria-label={t('tasks.bim_groups_title')}
 				class="text-xs"

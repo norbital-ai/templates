@@ -10,7 +10,7 @@
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import type { FileRef, Id } from '@norbital-ai/fuselage';
 	import { Button, use_act } from '@norbital-ai/ui';
-	import { Cluster, Inline, Stack } from '@norbital-ai/ui/layout';
+	import { Cluster, Stack } from '@norbital-ai/ui/layout';
 	import {
 		decodeRecording,
 		embedSpeakers,
@@ -164,14 +164,14 @@
 
 <div class="contents" {@attach lifetime}>
 	<Stack gap="xs">
-		<Inline align="center" justify="between">
+		<Cluster align="center" justify="between" gap="sm">
 			<span class="text-xs font-medium text-muted-foreground">{t('voice.title')}</span>
 			{#if analysis.status !== 'ready' && audio != null}
 				<Button variant="outline" disabled={analysis.status === 'analysing'} onclick={analyse}>
 					{t('voice.analyse')}
 				</Button>
 			{/if}
-		</Inline>
+		</Cluster>
 		{#if analysis.status === 'analysing'}<p class="text-meta" role="status">
 				{t('voice.analysing')}
 			</p>{/if}

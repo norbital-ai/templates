@@ -14,7 +14,7 @@
 		Sheet,
 		Show
 	} from '@norbital-ai/ui';
-	import { Bound, Cover, Grid, Imposter, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
+	import { Bound, Cover, Grid, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import { editorOf } from '../service/google_doc/+service.js';
 	import GoogleDoc from './GoogleDoc.svelte';
 
@@ -115,7 +115,7 @@
 											href={row.editor}
 											target="_blank"
 											rel="noopener"
-											title={t('google_doc.open')}
+											hint={t('google_doc.open')}
 											aria-label={t('google_doc.open')}
 										>
 											<Icon name="lucide:external-link" class="size-4" />
@@ -124,7 +124,7 @@
 									<Button
 										variant="ghost"
 										size="icon"
-										title={t('documents.edit')}
+										hint={t('documents.edit')}
 										aria-label={t('documents.edit')}
 										onclick={() => ctx.open('project_documents', row.id)}
 									>
@@ -134,11 +134,7 @@
 							</Grid>
 							<Accordion.Content reveal="hidden-until-found">
 								{#if row.editor !== null}
-									<Bound size="viewport" class="relative">
-										<Imposter placement="fill">
-											<GoogleDoc {ctx} editor={row.editor} name={row.title} />
-										</Imposter>
-									</Bound>
+									<GoogleDoc {ctx} editor={row.editor} name={row.title} />
 								{:else}
 									<Stack gap="sm">
 										{#if row.attachment !== null}

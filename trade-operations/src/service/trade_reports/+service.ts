@@ -299,7 +299,7 @@ export const shownGroups = (
 };
 export type ShownGroup = ReturnType<typeof shownGroups>[number];
 
-// ── Order & purchase line builders (former `reports/orders.ts` & `reports/purchases.ts`) ──
+// ── Order & purchase line builders ──
 
 /** The last of some days; `null` where there is none. */
 export const latest = (days: readonly (PlainDate | null)[]): PlainDate | null =>

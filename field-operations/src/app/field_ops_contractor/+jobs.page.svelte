@@ -8,7 +8,7 @@
 	const mode = $derived(
 		ctx.match({
 			controller: ['admin', 'field_ops_controller'],
-			contractor: ['field_ops_contractor']
+			contractor: ['field_ops_contractor', 'field_ops_whatsapp']
 		})
 	);
 </script>

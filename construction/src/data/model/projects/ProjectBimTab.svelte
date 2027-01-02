@@ -9,6 +9,7 @@
 		download_blob,
 		Icon,
 		Popover,
+		RowMenu,
 		RunStatus,
 		Spinner,
 		Table,
@@ -326,6 +327,7 @@
 	);
 
 	let activeLens = $state<WorkbenchLens>('classify');
+	let splitPane = $state<0 | 1>(0);
 	let classifyFilter = $state<'all' | 'unmatched' | 'proposals'>('all');
 	let focusedRowKey = $state<string | null>(null);
 	let pipeline = $state<PipelineState>({ status: 'idle' });
@@ -600,6 +602,7 @@
 			return;
 		}
 		focusedRowKey = rowKey;
+		splitPane = 0;
 		onFocusChange({ kind: 'highlight', label, expressIds: [...expressIds] });
 	}
 
@@ -612,6 +615,7 @@
 			return;
 		}
 		focusedRowKey = taskId;
+		splitPane = 0;
 		onFocusChange({
 			kind: 'task',
 			task: taskId,
@@ -1142,33 +1146,13 @@
 {/snippet}
 
 {#snippet taskRowActions(row: { readonly id: Id<'tasks'> })}
-	{@const active = focus?.kind === 'task' && focus.task === row.id}
-	<div class="flex items-center px-1">
-		<Button
-			size="icon"
-			variant={active ? 'secondary' : 'ghost'}
-			aria-label={t('bim_bench.highlight_task')}
-			hint={t('bim_bench.highlight_task')}
-			onclick={(e) => {
-				e.stopPropagation();
-				focusTask(row.id);
-			}}
-		>
-			<Icon name="lucide:eye" class="size-3.5" />
-		</Button>
-		<Button
-			size="icon"
-			variant="ghost"
-			aria-label={t('bim.open_task')}
-			hint={t('bim.open_task')}
-			onclick={(e) => {
-				e.stopPropagation();
-				ctx.open('tasks', row.id);
-			}}
-		>
-			<Icon name="lucide:maximize-2" class="size-3.5" />
-		</Button>
-	</div>
+	<RowMenu
+		{ctx}
+		actions={[
+			{ label: t('bim_bench.highlight_task'), run: () => focusTask(row.id) },
+			{ label: t('bim.open_task'), run: () => ctx.open('tasks', row.id) }
+		]}
+	/>
 {/snippet}
 
 {#snippet activeLensPane()}
@@ -1480,7 +1464,9 @@
 				size="fill"
 				ratio={activeLens === 'tasks' ? 'wide' : activeLens === 'classify' ? 'half' : 'third'}
 				collapse="switch"
+				bind:active={splitPane}
 				switch_labels={[t('component.coordination_model'), t('project.tab_bim')]}
+				switch_badges={[focus !== null, false]}
 				start={viewerPane}
 				end={activeLensPane}
 			/>

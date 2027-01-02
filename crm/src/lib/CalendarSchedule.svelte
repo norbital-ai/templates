@@ -276,7 +276,7 @@
 									as="button"
 									type="button"
 									pad="md"
-									class="w-full cursor-pointer rounded-md border bg-card text-left transition-colors hover:border-foreground/20 hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring"
+									class="w-full cursor-pointer rounded-md border bg-card text-left transition-colors hover:border-foreground/20 hover:bg-muted/40 active:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
 								>
 									<Stack gap="xs">
 										<dt>
@@ -292,7 +292,7 @@
 								</Bound>
 							{/snippet}
 						</Popover.Trigger>
-						<Popover.Content align="start" class="min-w-72">
+						<Popover.Content align="start" class="w-[min(20rem,calc(100dvw-1rem))]">
 							<Bound pad="sm">
 								<Stack gap="xs" divided>
 									<Inline justify="between" align="center">
@@ -310,7 +310,7 @@
 													as="button"
 													type="button"
 													pad="xs"
-													class="w-full cursor-pointer rounded-md text-left text-sm transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+													class="w-full cursor-pointer rounded-md text-left text-sm transition-colors hover:bg-muted active:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
 													onclick={() => {
 														openMetric = null;
 														ctx.open(item.model, item.id);
@@ -324,7 +324,7 @@
 															{/if}
 														</Stack>
 														{#if item.date}
-															<span class="text-meta tabular-nums">
+															<span class="shrink-0 text-meta tabular-nums">
 																<Show {ctx} kind={{ kind: 'date' }} value={item.date} />
 															</span>
 														{/if}

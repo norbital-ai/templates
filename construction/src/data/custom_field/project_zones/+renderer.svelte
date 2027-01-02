@@ -71,6 +71,9 @@
 							<Input
 								id={`${uid}-zn-code-${idx}`}
 								value={zone.code}
+								autocapitalize="none"
+								autocorrect="off"
+								spellcheck={false}
 								disabled={view.disabled}
 								oninput={(e) => updateZone(idx, { code: e.currentTarget.value })}
 							/>
@@ -87,6 +90,9 @@
 							<Input
 								id={`${uid}-zn-grid-${idx}`}
 								value={zone.grid_axis ?? ''}
+								autocapitalize="none"
+								autocorrect="off"
+								spellcheck={false}
 								disabled={view.disabled}
 								oninput={(e) => updateZone(idx, { grid_axis: e.currentTarget.value || null })}
 							/>
@@ -95,6 +101,7 @@
 							<Input
 								id={`${uid}-zn-elev-${idx}`}
 								type="number"
+								inputmode="decimal"
 								step="any"
 								value={zone.elevation_m ?? ''}
 								disabled={view.disabled}
