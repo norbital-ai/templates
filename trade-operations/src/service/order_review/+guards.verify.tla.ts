@@ -105,7 +105,7 @@ export function lineTransferPreflightAndBalanceSound() {
 	return result.kind === 'invalid' && result.key === 'errors.give_unbalanced';
 }
 
-/** Credit release review validation and order line delete guards enforce archived/ended/shipped invariants. */
+/** Credit release review validation holds; an archived, ended or shipped line's delete is refused, but to Kingdee's feed. */
 export function releaseReviewAndLineDeleteGuardsSound() {
 	const review = validateReleaseReview([
 		releaseKind === 're_audit'
@@ -143,8 +143,8 @@ export function releaseReviewAndLineDeleteGuardsSound() {
 		],
 		isSync
 	);
-	if (deleteCase === 'archived') return fault === 'errors.order_archived';
 	if (isSync) return fault === null;
+	if (deleteCase === 'archived') return fault === 'errors.order_archived';
 	if (deleteCase === 'kingdee_ended') return fault === 'errors.kingdee_ended';
 	if (deleteCase === 'shipped') return fault === 'errors.line_shipped';
 	return fault === null;

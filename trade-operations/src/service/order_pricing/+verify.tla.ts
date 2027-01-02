@@ -1,5 +1,6 @@
 // Direct-import formal verification of Trade Operations `src/service/order_pricing/+service.ts`.
-// Proves line pricing, floor enforcement, shipped-quantity protection, ended-order locking, and reservation guards.
+// Proves line pricing, floor enforcement, shipped-quantity protection, ended- and archived-order locking, and reservation
+// guards: what holds back a person's write lets Kingdee's feed in, and a missing order refuses both.
 import { PlainDate, formatDecimalPlain, type Id } from '@norbital-ai/fuselage/pure';
 import type { InstanceId } from '@norbital-ai/fuselage';
 import {
@@ -24,14 +25,18 @@ const testLedger = (raw: string): InstanceId<'kingdee'> => {
 	return raw;
 };
 
-type PriceCase = 'valid' | 'below_floor' | 'under_shipped' | 'ended' | 'archived';
+type PriceCase = 'valid' | 'below_floor' | 'under_shipped' | 'ended' | 'archived' | 'missing';
+/** `agent`: a system actor that follows no Kingdee change. */
+type Writer = 'person' | 'feed' | 'agent';
 type ReserveCase = 'valid' | 'above_open' | 'wrong_owner';
 
 let priceCase: PriceCase = 'valid';
+let writer: Writer = 'person';
 let reserveCase: ReserveCase = 'valid';
 
-export function setPricingCase(p: PriceCase, r: ReserveCase) {
+export function setPricingCase(p: PriceCase, w: Writer, r: ReserveCase) {
 	priceCase = p;
+	writer = w;
 	reserveCase = r;
 }
 
@@ -106,9 +111,10 @@ export function orderLinePricingAndReservationSound() {
 				}
 			}
 		],
-		isSystemActor: false,
-		refuseBelow: true,
-		orderById: new Map([[orderId, order]]),
+		isSystemActor: writer !== 'person',
+		passesArchive: writer === 'feed',
+		refuseBelow: writer === 'person',
+		orderById: new Map(priceCase === 'missing' ? [] : [[orderId, order]]),
 		productById: new Map([
 			[
 				prodId,
@@ -139,14 +145,26 @@ export function orderLinePricingAndReservationSound() {
 		]
 	});
 
-	if (priceCase === 'archived' && (res.ok || res.key !== 'errors.order_archived')) return false;
-	if (priceCase === 'ended' && (res.ok || res.key !== 'errors.kingdee_ended')) return false;
-	if (priceCase === 'under_shipped' && (res.ok || res.key !== 'errors.quantity_shipped'))
+	const refused =
+		priceCase === 'missing' || (priceCase === 'archived' && writer !== 'feed')
+			? 'errors.order_archived'
+			: writer !== 'person'
+				? null
+				: priceCase === 'ended'
+					? 'errors.kingdee_ended'
+					: priceCase === 'under_shipped'
+						? 'errors.quantity_shipped'
+						: priceCase === 'below_floor'
+							? 'errors.floor_below'
+							: null;
+	if (refused !== null) {
+		if (res.ok || res.key !== refused) return false;
+	} else if (!res.ok || res.rows.length !== 1) return false;
+	else if (
+		(priceCase === 'valid' || priceCase === 'archived') &&
+		(res.rows[0]?.quantity !== '10.000' || res.rows[0]?.total !== '1130.00')
+	)
 		return false;
-	if (priceCase === 'below_floor' && (res.ok || res.key !== 'errors.floor_below')) return false;
-	if (priceCase === 'valid') {
-		if (!res.ok || res.rows.length !== 1 || res.rows[0]?.total !== '1130.00') return false;
-	}
 
 	const kept = reservedAfter({
 		quantity: '10.000',

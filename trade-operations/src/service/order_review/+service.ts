@@ -440,8 +440,8 @@ export function validateLineDeletes(
 	}[],
 	isSync: boolean
 ): LineDeleteFault | null {
-	if (orders.some((order) => order.archived)) return 'errors.order_archived';
 	if (isSync) return null;
+	if (orders.some((order) => order.archived)) return 'errors.order_archived';
 	if (orders.some(kingdeeEnded)) return 'errors.kingdee_ended';
 	if (lines.some((line) => Number(line.shipped_quantity) > 0)) return 'errors.line_shipped';
 	return null;

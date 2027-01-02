@@ -200,8 +200,8 @@ unless marked `owned` (cascade delete) or `opt` (optional reference). The diagra
 ## 3. Order lifecycle, header ownership and cascade re-pricing
 
 Quotations, sales orders, and purchase orders share `orders` + `order_lines`. Linking is a
-one-way gate (`linked: false -> true`); archiving (`archived: true`) is reversible and freezes all
-other edits and line deletes until unarchived.
+one-way gate (`linked: false -> true`); archiving (`archived: true`) is reversible and freezes every
+other edit and line delete a person makes until unarchived. What Kingdee changes still comes in.
 
 ```text
   [NEW DRAFT ORDER]  (orders create.transform)

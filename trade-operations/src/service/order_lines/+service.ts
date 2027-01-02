@@ -40,6 +40,11 @@ export type OrderLineActorInfo = {
 	readonly isSystem: boolean;
 	readonly isSync: boolean;
 	readonly isGiveAutomation: boolean;
+	/**
+	 * Writes the lines of an archived order too: a feed, which mirrors Kingdee whatever is archived here, and the
+	 * workspace's own upkeep after it. People, agents and a manager's transfer do not.
+	 */
+	readonly passesArchive: boolean;
 	readonly checkReserve: boolean;
 	readonly memberId: Id<'sys_user'> | null;
 };
@@ -48,12 +53,14 @@ export type OrderLineActorInfo = {
 export function classifyOrderLineActor(actor: Actor): OrderLineActorInfo {
 	const isSystem = actor.kind === 'system';
 	const isSync = actor.kind === 'system' && 'sync' in actor.by;
-	const isGiveAutomation =
-		actor.kind === 'system' && 'automation' in actor.by && actor.by.automation === 'give_reserved';
+	const automation =
+		actor.kind === 'system' && 'automation' in actor.by ? actor.by.automation : null;
+	const isGiveAutomation = automation === 'give_reserved';
 	return {
 		isSystem,
 		isSync,
 		isGiveAutomation,
+		passesArchive: isSync || (automation !== null && !isGiveAutomation),
 		checkReserve: !isSystem || isGiveAutomation,
 		memberId: actor.kind === 'member' ? actor.id : null
 	};

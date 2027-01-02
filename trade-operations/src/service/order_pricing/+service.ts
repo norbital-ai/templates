@@ -224,6 +224,8 @@ export function buildFloorScopes(args: {
 export function evaluateOrderLineBatch(args: {
 	readonly lines: readonly OrderLinePricingInput[];
 	readonly isSystemActor: boolean;
+	/** An archived order takes this write in (`classifyOrderLineActor`). */
+	readonly passesArchive: boolean;
 	readonly refuseBelow: boolean;
 	readonly orderById: ReadonlyMap<Id<'orders'>, PricingOrderRow>;
 	readonly productById: ReadonlyMap<Id<'products'>, PricingProductRow>;
@@ -248,7 +250,8 @@ export function evaluateOrderLineBatch(args: {
 	} of args.lines) {
 		const order = args.orderById.get(orderId);
 		const product = args.productById.get(productId);
-		if (!order || order.archived) return { ok: false, key: 'errors.order_archived' };
+		if (!order || (order.archived && !args.passesArchive))
+			return { ok: false, key: 'errors.order_archived' };
 		if (groupId !== null) {
 			const group = args.groupById.get(groupId);
 			if (!group || group.order !== orderId)

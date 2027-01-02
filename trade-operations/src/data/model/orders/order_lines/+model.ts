@@ -205,6 +205,7 @@ const priced = Effect.fnUntraced(function* (
 	const evaluated = evaluateOrderLineBatch({
 		lines,
 		isSystemActor: ctx.actor.kind === 'system',
+		passesArchive: classifyOrderLineActor(ctx.actor).passesArchive,
 		refuseBelow,
 		orderById,
 		productById,

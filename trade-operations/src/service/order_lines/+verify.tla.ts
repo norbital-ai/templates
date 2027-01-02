@@ -87,6 +87,15 @@ export function orderLinesWriteInvariantsHold(): boolean {
 						};
 
 	const actor = classifyOrderLineActor(rawActor);
+	// an archived order takes in Kingdee's changes and what follows from them; nobody edits or reserves on it
+	if (actor.passesArchive !== (actorMode === 'sync')) return false;
+	const run = testId<'sys_run'>('run-3');
+	if (
+		!classifyOrderLineActor({ kind: 'system', run, by: { automation: 'order_followups' } })
+			.passesArchive ||
+		classifyOrderLineActor({ kind: 'system', run, by: { platform: 'agent' } }).passesArchive
+	)
+		return false;
 	if (actorMode === 'sync' && (!actor.isSystem || !actor.isSync || actor.checkReserve))
 		return false;
 	if (
